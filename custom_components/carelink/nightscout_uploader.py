@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+import math
 import os
 
 import aiofiles
@@ -232,16 +233,16 @@ class NightscoutUploader:
         return date, date_string
 
     @staticmethod
-    def __getTimestampFromIso(value):
+    def __getTimestampFromIso(value, default_tz=timezone.utc):
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=default_tz)
         return dt.astimezone(timezone.utc)
 
-    async def __setDeviceStatus(self, rawdata):
+    async def __setDeviceStatus(self, rawdata, tz):
         printdbg("__setDeviceStatus()")
         try:
-            data = self.__getDeviceStatus(rawdata)
+            data = self.__getDeviceStatus(rawdata, tz)
         except Exception as error:
             printdbg(f"__setDeviceStatus() exception: {error}")
             data = []
@@ -496,7 +497,7 @@ class NightscoutUploader:
             trend = "NOT COMPUTABLE"
         return trend, delta
 
-    def __getDeviceStatus(self, rawdata):
+    def __getDeviceStatus(self, rawdata, tz):
         pump = {
             "battery": {
                 "status": rawdata["conduitBatteryStatus"],
@@ -511,14 +512,59 @@ class NightscoutUploader:
         if reservoir is not None:
             pump["reservoir"] = reservoir
 
-        active_insulin = (rawdata.get("activeInsulin") or {}).get("amount")
-        if active_insulin is not None:
-            pump["iob"] = {"bolusiob": active_insulin}
-
-        return [{
+        status = {
             "device": rawdata["medicalDeviceInformation"]["modelNumber"],
             "pump": pump,
-        }]
+        }
+        active_insulin = rawdata.get("activeInsulin") or {}
+        iob_measured_at = self.__parseDeviceStatusTime(
+            active_insulin.get("datetime"), tz
+        )
+        measured_at = (
+            self.__parseDeviceStatusTime(
+                rawdata.get("lastMedicalDeviceDataUpdateServerTime"), timezone.utc
+            )
+            or self.__parseDeviceStatusTime(rawdata.get("lastConduitDateTime"), tz)
+            or iob_measured_at
+        )
+        if measured_at is None:
+            return [status]
+
+        status["created_at"] = measured_at.isoformat()
+        raw_amount = active_insulin.get("amount")
+        if raw_amount is None:
+            return [status]
+        try:
+            amount = float(raw_amount)
+        except (TypeError, ValueError, OverflowError):
+            _LOGGER.warning("Invalid CareLink active insulin amount")
+            return [status]
+        if not math.isfinite(amount) or amount < 0:
+            return [status]
+
+        iob = {"bolusiob": amount}
+        # Nightscout uses the device status time to determine IOB freshness.
+        if iob_measured_at is not None and iob_measured_at < measured_at:
+            return [
+                status,
+                {
+                    "device": status["device"],
+                    "created_at": iob_measured_at.isoformat(),
+                    "pump": {"iob": iob},
+                },
+            ]
+        pump["iob"] = iob
+        return [status]
+
+    def __parseDeviceStatusTime(self, timestamp, tz):
+        try:
+            if isinstance(timestamp, (int, float)) and timestamp > 0:
+                return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+            if isinstance(timestamp, str) and timestamp:
+                return self.__getTimestampFromIso(timestamp, tz)
+        except (ValueError, OverflowError, OSError):
+            _LOGGER.warning("Invalid CareLink device status timestamp")
+        return None
 
     def __getCarelinkTrendDirection(self, trend):
         if trend is None or not str(trend).strip():
@@ -567,7 +613,7 @@ class NightscoutUploader:
 
     async def __slice_recent_data_for_transmission(self, recent_data, tz):
         # Sending device status
-        response = await self.__setDeviceStatus(recent_data)
+        response = await self.__setDeviceStatus(recent_data, tz)
         if response:
             printdbg("sending device status was ok")
         # Sending all SGS
