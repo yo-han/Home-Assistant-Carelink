@@ -136,6 +136,148 @@ class TestNightscoutUploaderServerConnection:
 class TestNightscoutDataTransformation:
     """Tests for data transformation methods."""
 
+    @pytest.mark.parametrize(
+        ("carelink_values", "expected_pump_values"),
+        [
+            (
+                {"reservoirRemainingUnits": 50, "activeInsulin": {"amount": 2.5}},
+                {"reservoir": 50, "iob": {"bolusiob": 2.5}},
+            ),
+            (
+                {"reservoirRemainingUnits": 0, "activeInsulin": {"amount": 0}},
+                {"reservoir": 0, "iob": {"bolusiob": 0}},
+            ),
+            (
+                {"activeInsulin": {"amount": 2.5}},
+                {"iob": {"bolusiob": 2.5}},
+            ),
+            (
+                {"reservoirRemainingUnits": 50, "activeInsulin": None},
+                {"reservoir": 50},
+            ),
+            (
+                {"reservoirRemainingUnits": 50, "activeInsulin": {"amount": -1}},
+                {"reservoir": 50},
+            ),
+        ],
+    )
+    async def test_send_recent_data_uploads_reservoir_and_pump_iob(
+        self, mock_nightscout_uploader, carelink_values, expected_pump_values
+    ):
+        """Send available reservoir and IOB values in their Nightscout fields."""
+        recent_data = {
+            "medicalDeviceInformation": {"modelNumber": "MMT-1780"},
+            "conduitBatteryStatus": "NORMAL",
+            "conduitBatteryLevel": 100,
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            "lastConduitDateTime": "2024-01-15T12:00:00Z",
+            **carelink_values,
+        }
+
+        with patch.object(
+            mock_nightscout_uploader,
+            "post_async",
+            new_callable=AsyncMock,
+            return_value=MagicMock(status_code=200),
+        ) as post:
+            await mock_nightscout_uploader.send_recent_data(
+                recent_data, ZoneInfo("UTC")
+            )
+
+        post.assert_awaited_once()
+        args, kwargs = post.await_args
+        assert args == ("https://nightscout.example.com/api/v1/devicestatus",)
+        pump = json.loads(kwargs["data"])["pump"]
+        pump_values = {key: pump[key] for key in ("reservoir", "iob") if key in pump}
+        assert pump_values == expected_pump_values
+
+    @pytest.mark.parametrize(
+        ("carelink_timestamps", "expected_created_at"),
+        [
+            (
+                {"lastMedicalDeviceDataUpdateServerTime": 1705320000000},
+                "2024-01-15T12:00:00+00:00",
+            ),
+            (
+                {"activeInsulin": {
+                    "amount": 2.5,
+                    "datetime": "2024-01-15T13:00:00+01:00",
+                }},
+                "2024-01-15T12:00:00+00:00",
+            ),
+            (
+                {"lastConduitDateTime": "2024-01-15T13:00:00"},
+                "2024-01-15T12:00:00+00:00",
+            ),
+            ({}, None),
+        ],
+    )
+    async def test_device_status_uses_carelink_measurement_time_on_repeated_polls(
+        self, mock_nightscout_uploader, carelink_timestamps, expected_created_at
+    ):
+        """Keep old measurements dated when uploading the same snapshot again."""
+        recent_data = {
+            "medicalDeviceInformation": {"modelNumber": "MMT-1780"},
+            "conduitBatteryStatus": "NORMAL",
+            "conduitBatteryLevel": 100,
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            "reservoirRemainingUnits": 50,
+            "activeInsulin": {"amount": 2.5},
+            **carelink_timestamps,
+        }
+
+        with patch.object(
+            mock_nightscout_uploader,
+            "post_async",
+            new_callable=AsyncMock,
+            return_value=MagicMock(status_code=200),
+        ) as post:
+            for _ in range(2):
+                await mock_nightscout_uploader.send_recent_data(
+                    recent_data, ZoneInfo("Europe/Amsterdam")
+                )
+
+        assert post.await_count == 2
+        expected_iob = {"bolusiob": 2.5} if expected_created_at else None
+        for request in post.await_args_list:
+            status = json.loads(request.kwargs["data"])
+            assert status.get("created_at") == expected_created_at
+            assert status["pump"]["reservoir"] == 50
+            assert status["pump"].get("iob") == expected_iob
+
+    async def test_device_status_preserves_distinct_pump_and_iob_measurement_times(
+        self, mock_nightscout_uploader, mock_recent_data
+    ):
+        """A previous IOB reading retains its age alongside the latest reservoir."""
+        mock_recent_data.update({
+            "conduitBatteryStatus": "NORMAL",
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            "lastMedicalDeviceDataUpdateServerTime": 1705320000000,
+            "sgs": [],
+        })
+
+        with patch.object(
+            mock_nightscout_uploader,
+            "post_async",
+            new_callable=AsyncMock,
+            return_value=MagicMock(status_code=200),
+        ) as post:
+            await mock_nightscout_uploader.send_recent_data(
+                mock_recent_data, ZoneInfo("UTC")
+            )
+
+        pump_status, iob_status = [
+            json.loads(request.kwargs["data"]) for request in post.await_args_list
+        ]
+        assert pump_status["created_at"] == "2024-01-15T12:00:00+00:00"
+        assert pump_status["pump"]["reservoir"] == 50
+        assert "iob" not in pump_status["pump"]
+        assert iob_status["created_at"] == "2024-01-15T11:30:00+00:00"
+        assert iob_status["pump"] == {"iob": {"bolusiob": 2.5}}
+
     def test_ns_trend_flat(self, mock_nightscout_uploader):
         """Test trend calculation for flat glucose."""
         present = {"sg": 100}
