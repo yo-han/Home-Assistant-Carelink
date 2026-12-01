@@ -497,16 +497,28 @@ class NightscoutUploader:
         return trend, delta
 
     def __getDeviceStatus(self, rawdata):
-        return [dict(
-            device=rawdata["medicalDeviceInformation"]["modelNumber"],
-            pump=dict(
-                battery=dict(
-                    status=rawdata["conduitBatteryStatus"],
-                    voltage=rawdata["conduitBatteryLevel"]),
-                reservoir=rawdata["activeInsulin"]["amount"],
-                status=dict(
-                    status=rawdata["systemStatusMessage"],
-                    suspended=rawdata["pumpSuspended"])))]
+        pump = {
+            "battery": {
+                "status": rawdata["conduitBatteryStatus"],
+                "voltage": rawdata["conduitBatteryLevel"],
+            },
+            "status": {
+                "status": rawdata["systemStatusMessage"],
+                "suspended": rawdata["pumpSuspended"],
+            },
+        }
+        reservoir = rawdata.get("reservoirRemainingUnits")
+        if reservoir is not None:
+            pump["reservoir"] = reservoir
+
+        active_insulin = (rawdata.get("activeInsulin") or {}).get("amount")
+        if active_insulin is not None:
+            pump["iob"] = {"bolusiob": active_insulin}
+
+        return [{
+            "device": rawdata["medicalDeviceInformation"]["modelNumber"],
+            "pump": pump,
+        }]
 
     def __getCarelinkTrendDirection(self, trend):
         if trend is None or not str(trend).strip():

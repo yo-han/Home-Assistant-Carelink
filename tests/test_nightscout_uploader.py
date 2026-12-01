@@ -136,6 +136,57 @@ class TestNightscoutUploaderServerConnection:
 class TestNightscoutDataTransformation:
     """Tests for data transformation methods."""
 
+    @pytest.mark.parametrize(
+        ("carelink_values", "expected_pump_values"),
+        [
+            (
+                {"reservoirRemainingUnits": 50, "activeInsulin": {"amount": 2.5}},
+                {"reservoir": 50, "iob": {"bolusiob": 2.5}},
+            ),
+            (
+                {"reservoirRemainingUnits": 0, "activeInsulin": {"amount": 0}},
+                {"reservoir": 0, "iob": {"bolusiob": 0}},
+            ),
+            (
+                {"activeInsulin": {"amount": 2.5}},
+                {"iob": {"bolusiob": 2.5}},
+            ),
+            (
+                {"reservoirRemainingUnits": 50, "activeInsulin": None},
+                {"reservoir": 50},
+            ),
+        ],
+    )
+    async def test_send_recent_data_uploads_reservoir_and_pump_iob(
+        self, mock_nightscout_uploader, carelink_values, expected_pump_values
+    ):
+        """Send available reservoir and IOB values in their Nightscout fields."""
+        recent_data = {
+            "medicalDeviceInformation": {"modelNumber": "MMT-1780"},
+            "conduitBatteryStatus": "NORMAL",
+            "conduitBatteryLevel": 100,
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            **carelink_values,
+        }
+
+        with patch.object(
+            mock_nightscout_uploader,
+            "post_async",
+            new_callable=AsyncMock,
+            return_value=MagicMock(status_code=200),
+        ) as post:
+            await mock_nightscout_uploader.send_recent_data(
+                recent_data, ZoneInfo("UTC")
+            )
+
+        post.assert_awaited_once()
+        args, kwargs = post.await_args
+        assert args == ("https://nightscout.example.com/api/v1/devicestatus",)
+        pump = json.loads(kwargs["data"])["pump"]
+        pump_values = {key: pump[key] for key in ("reservoir", "iob") if key in pump}
+        assert pump_values == expected_pump_values
+
     def test_ns_trend_flat(self, mock_nightscout_uploader):
         """Test trend calculation for flat glucose."""
         present = {"sg": 100}

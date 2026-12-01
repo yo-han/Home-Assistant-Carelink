@@ -130,8 +130,7 @@ User can configure anything between 30 and 300 seconds. Default is 60 seconds.
 ### Nightscout
 To use the Nightscout uploader, it is mandatory to provide the Nightscout URL and the Nightscout API secret.
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
-In order to be able to show the active insulin reported by the pump, the remaining reservoir amount parameter of the nightscout pump plugin has been reused.
-![grafik](https://github.com/sedy89/Home-Assistant-Carelink/assets/65983953/2b0297b9-f33f-40ab-89e1-6cef69bf0445)
+Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.
 
 #### Uploaded data
 - DeviceStatus
