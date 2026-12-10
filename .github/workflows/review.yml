@@ -1,0 +1,62 @@
+# Posts a review as the owner's GitHub App (REVIEW_APP_CLIENT_ID), with the check `review`.
+# A clean Claude session writes the review; the agent starts this with:
+#   gh workflow run review.yml --ref <default branch> -F pr=N -F sha=<head sha> \
+#     -F verdict=approve|request_changes -F body=@review.md
+# How and why: AGENTS.md, section "Review".
+#
+# It runs only from the default branch and checks out only that branch's
+# tools/review/, so a PR cannot change its own reviewer. A PR that touches
+# .github/ or tools/review/ is never approved (tools/review/lib.mjs).
+#
+# The key is a repo secret (REVIEW_APP_PRIVATE_KEY) with the variable
+# REVIEW_APP_CLIENT_ID: GitHub Free has no environments for private repos.
+# The owner accepts that every workflow on a branch can read that secret.
+name: review
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR-nummer
+        required: true
+      sha:
+        description: Volledige head-sha van de beoordeelde commit
+        required: true
+      verdict:
+        description: Oordeel
+        required: true
+        type: choice
+        options: [approve, request_changes]
+      body:
+        description: De review (Markdown)
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: review-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only to check out this private repo's tools/review/; the review itself
+    # is posted with the app's token.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/review
+      - name: Review plaatsen
+        run: node tools/review/post.mjs
+        env:
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          VERDICT: ${{ inputs.verdict }}
+          BODY: ${{ inputs.body }}
+          REVIEW_APP_CLIENT_ID: ${{ vars.REVIEW_APP_CLIENT_ID }}
+          REVIEW_APP_PRIVATE_KEY: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}

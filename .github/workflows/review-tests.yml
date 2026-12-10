@@ -1,0 +1,19 @@
+# Tests of the review bot (tools/review/), on every PR that touches it.
+name: review-tests
+
+on:
+  pull_request:
+    paths: ['tools/review/**', '.github/workflows/review.yml', '.github/workflows/review-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: node --test tools/review/*.test.mjs
