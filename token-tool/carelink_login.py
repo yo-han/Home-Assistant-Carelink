@@ -34,6 +34,10 @@ REQUEST_TIMEOUT = 30  # seconds
 LOGIN_TIMEOUT = 600  # 10 minutes max wait for user to complete login
 
 
+class CarelinkLoginError(Exception):
+    """Raised when the CareLink login of the token tool cannot complete."""
+
+
 def random_b64_str(length):
     random_chars = "".join(
         random.choice(string.ascii_letters + string.digits) for _ in range(length + 10)
@@ -179,7 +183,7 @@ def do_captcha(url, redirect_url):
         # Check timeout
         if time.time() - start_time > LOGIN_TIMEOUT:
             driver.quit()
-            raise Exception(
+            raise CarelinkLoginError(
                 f"Login timeout - no successful login within {LOGIN_TIMEOUT // 60} minutes"
             )
 
@@ -225,7 +229,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
                 is_auth0 = True
 
     if sso_url is None:
-        raise Exception("Could not get SSO config url")
+        raise CarelinkLoginError("Could not get SSO config url")
 
     sso_response = requests.get(sso_url, timeout=REQUEST_TIMEOUT)
     sso_config = json.loads(sso_response.text)
@@ -343,7 +347,7 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
 
     if reg_req.status_code != 200:
         error_desc = json.loads(reg_req.text).get("error_description", "Unknown error")
-        raise Exception(f"Could not register device: {error_desc}")
+        raise CarelinkLoginError(f"Could not register device: {error_desc}")
 
     # Get token
     token_req_url = (
@@ -364,7 +368,7 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
     )
 
     if token_req.status_code != 200:
-        raise Exception("Could not get token data from server")
+        raise CarelinkLoginError("Could not get token data from server")
 
     token_data = json.loads(token_req.text)
     token_data["client_id"] = token_req_data["client_id"]
@@ -412,7 +416,7 @@ def do_login_auth0(endpoint_config, logindata_file):
 
     if token_req.status_code != 200:
         print(f"Error response: {token_req.text}")
-        raise Exception("Could not get token data from server")
+        raise CarelinkLoginError("Could not get token data from server")
 
     token_data = json.loads(token_req.text)
     token_data["client_id"] = token_req_data["client_id"]

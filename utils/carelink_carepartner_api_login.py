@@ -53,6 +53,10 @@ import requests
 from seleniumwire import webdriver
 
 
+class CarelinkLoginError(Exception):
+    """Raised when the CareLink login script cannot complete."""
+
+
 def setup_logging():
     HTTPConnection.debuglevel = 1
     logging.basicConfig()
@@ -155,7 +159,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
                 is_auth0 = True
 
     if sso_url is None:
-        raise Exception("Could not get SSO config url")
+        raise CarelinkLoginError("Could not get SSO config url")
 
     sso_config = json.loads(requests.get(sso_url).text)
     api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
@@ -268,7 +272,7 @@ def do_login_non_auth0(endpoint_config):
     reg_req = requests.post(reg_url, headers=reg_headers, data=csr)
     if reg_req.status_code != 200:
         print(f"\n\n{curlify.to_curl(reg_req.request)}")
-        raise Exception(
+        raise CarelinkLoginError(
             f"Could not register: {json.loads(reg_req.text)['error_description']}"
         )
 
@@ -290,7 +294,7 @@ def do_login_non_auth0(endpoint_config):
     )
     if token_req.status_code != 200:
         print(f"\n\n{curlify.to_curl(token_req.request)}")
-        raise Exception("Could not get token data")
+        raise CarelinkLoginError("Could not get token data")
 
     token_data = json.loads(token_req.text)
     print("got token data from server")
@@ -333,7 +337,7 @@ def do_login_auth0(endpoint_config):
     if token_req.status_code != 200:
         print(f"\n\n{curlify.to_curl(token_req.request)}")
         print(token_req.text)
-        raise Exception("Could not get token data")
+        raise CarelinkLoginError("Could not get token data")
 
     token_data = json.loads(token_req.text)
     print("got token data from server")

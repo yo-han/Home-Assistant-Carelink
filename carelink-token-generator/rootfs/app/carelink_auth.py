@@ -27,6 +27,10 @@ DISCOVERY_URL = (
 RSA_KEYSIZE = 2048
 
 
+class CarelinkAuthError(Exception):
+    """Raised when the CareLink login of the add-on cannot complete."""
+
+
 class CarelinkAuth:
     """Handle Carelink authentication flow."""
 
@@ -78,7 +82,7 @@ class CarelinkAuth:
                 is_auth0 = "Auth0" in key
 
         if sso_url is None:
-            raise Exception("Could not get SSO config url")
+            raise CarelinkAuthError("Could not get SSO config url")
 
         logger.info(f"SSO URL: {sso_url}")
         logger.info(f"Is Auth0: {is_auth0}")
@@ -100,7 +104,7 @@ class CarelinkAuth:
                 if auth_endpoint.startswith("http"):
                     api_base_url = auth_endpoint.rsplit("/", 1)[0]
                 else:
-                    raise Exception(
+                    raise CarelinkAuthError(
                         f"Cannot determine API base URL from SSO config: {list(sso_config.keys())}"
                     )
         else:
@@ -166,7 +170,7 @@ class CarelinkAuth:
                 sleep(0.5)
                 waited += 0.5
 
-            raise Exception("Login timeout - no authorization code received")
+            raise CarelinkAuthError("Login timeout - no authorization code received")
 
         finally:
             driver.quit()
@@ -204,7 +208,7 @@ class CarelinkAuth:
 
         token_resp = requests.post(token_req_url, data=token_req_data)
         if token_resp.status_code != 200:
-            raise Exception(f"Could not get token: {token_resp.text}")
+            raise CarelinkAuthError(f"Could not get token: {token_resp.text}")
 
         token_data = token_resp.json()
         token_data["client_id"] = token_req_data["client_id"]
@@ -319,7 +323,7 @@ class CarelinkAuth:
         reg_resp = requests.post(reg_url, headers=reg_headers, data=csr)
 
         if reg_resp.status_code != 200:
-            raise Exception(
+            raise CarelinkAuthError(
                 f"Could not register: {reg_resp.json().get('error_description', reg_resp.text)}"
             )
 
@@ -343,7 +347,7 @@ class CarelinkAuth:
         )
 
         if token_resp.status_code != 200:
-            raise Exception("Could not get token data")
+            raise CarelinkAuthError("Could not get token data")
 
         token_data = token_resp.json()
         token_data["client_id"] = token_req_data["client_id"]
