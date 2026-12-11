@@ -1,31 +1,31 @@
 """
- Carelink Client library
- Description:
-   This library implements a client for the Medtronic Carelink API.
-   It is a port of the original Java client by Bence Szász:
-   https://github.com/benceszasz/CareLinkJavaClient
- Authors:
-   Ondrej Wisniewski (ondrej.wisniewski *at* gmail.com)
-   Johan Kuijt (github *at* w3f.nl)
- Changelog:
-   09/05/2021 - Initial public release (Ondrej)
-   06/06/2021 - Add check for expired token (Ondrej)
-   19/09/2022 - Check for general BLE device family to support 770G (Ondrej)
-   28/11/2022 - Async version of the library and console test option (Johan)
-   29/11/2022 - Pylint problem modifications (Johan)
-   17/10/2026 - Send appVersion and os in the display/message body (fixes HTTP 206 "Upgrade application")
- Copyright 2021-2022, Ondrej Wisniewski
+Carelink Client library
+Description:
+  This library implements a client for the Medtronic Carelink API.
+  It is a port of the original Java client by Bence Szász:
+  https://github.com/benceszasz/CareLinkJavaClient
+Authors:
+  Ondrej Wisniewski (ondrej.wisniewski *at* gmail.com)
+  Johan Kuijt (github *at* w3f.nl)
+Changelog:
+  09/05/2021 - Initial public release (Ondrej)
+  06/06/2021 - Add check for expired token (Ondrej)
+  19/09/2022 - Check for general BLE device family to support 770G (Ondrej)
+  28/11/2022 - Async version of the library and console test option (Johan)
+  29/11/2022 - Pylint problem modifications (Johan)
+  17/10/2026 - Send appVersion and os in the display/message body (fixes HTTP 206 "Upgrade application")
+Copyright 2021-2022, Ondrej Wisniewski
 """
 
 import argparse
 import asyncio
-from datetime import datetime, timedelta, timezone
+import base64
 import json
 import logging
 import os
-import base64
-import aiofiles
+from datetime import UTC, datetime, timedelta
 
+import aiofiles
 import httpx
 
 # Version string
@@ -36,10 +36,12 @@ AUTH_EXPIRE_DEADLINE_MINUTES = 10
 AUTH_FILE_PREFIX = "carelink_logindata"
 LEGACY_AUTH_FILE = "custom_components/carelink/logindata.json"
 SHARED_AUTH_FILE = f"{AUTH_FILE_PREFIX}.json"
-CARELINK_CONFIG_URL = "https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6"
+CARELINK_CONFIG_URL = (
+    "https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6"
+)
 # Minimum app version the Cumulus display/message endpoint accepts in the request body
 CARELINK_APP_VERSION = "3.8"
-AUTH_ERROR_CODES = [401,403]
+AUTH_ERROR_CODES = [401, 403]
 
 DEBUG = False
 
@@ -53,6 +55,7 @@ def printdbg(msg):
     if DEBUG:
         print(msg)
 
+
 class CarelinkClient:
     """Carelink Client library"""
 
@@ -65,7 +68,7 @@ class CarelinkClient:
         mag_identifier,
         carelink_patient_id,
         config_path=None,
-        entry_id=None
+        entry_id=None,
     ):
 
         # Auth info
@@ -108,11 +111,11 @@ class CarelinkClient:
         self._async_client = None
 
         self.__common_headers = {
-                # Common browser headers
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; Nexus 5X Build/QQ3A.200805.001)",
-                }
+            # Common browser headers
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; Nexus 5X Build/QQ3A.200805.001)",
+        }
 
     async def async_client(self):
         """Return the httpx client."""
@@ -216,15 +219,12 @@ class CarelinkClient:
     async def __get_patients(self):
         printdbg("__get_patients()")
         url = self.__session_config["baseUrlCareLink"] + "/links/patients"
-        return await self.__get_data(
-            url, None, None
-        )
+        return await self.__get_data(url, None, None)
 
     async def __get_my_user(self):
         printdbg("__get_my_user()")
         url = self.__session_config["baseUrlCareLink"] + "/users/me"
-        resp = await self.__get_data(
-            url, None, None)
+        resp = await self.__get_data(url, None, None)
         return resp
 
     async def __get_config_settings(self):
@@ -247,7 +247,9 @@ class CarelinkClient:
                 except KeyError:
                     pass
             if region is None:
-                raise ValueError(f"ERROR: country code {self.__session_country} is not supported")
+                raise ValueError(
+                    f"ERROR: country code {self.__session_country} is not supported"
+                )
             printdbg(f"User region: {region}")
 
             for c in data["CP"]:
@@ -255,12 +257,16 @@ class CarelinkClient:
                     config = c
                     break
             if config is None:
-                raise ValueError(f"ERROR: failed to get config base urls for region {region}")
+                raise ValueError(
+                    f"ERROR: failed to get config base urls for region {region}"
+                )
 
             sso_configuration_key = config["UseSSOConfiguration"]
             is_auth0 = "Auth0" in sso_configuration_key
 
-            resp = await self.fetch_async(config[sso_configuration_key], self.__common_headers)
+            resp = await self.fetch_async(
+                config[sso_configuration_key], self.__common_headers
+            )
             self.__last_response_code = resp.status_code
             if not resp.status_code == 200:
                 raise ValueError(
@@ -271,7 +277,7 @@ class CarelinkClient:
             # Handle Auth0 vs standard MAG token URL construction
             if is_auth0:
                 # Auth0 config may have issuer at top level or server config
-                if "issuer" in sso_config and sso_config["issuer"]:
+                if sso_config.get("issuer"):
                     sso_base_url = sso_config["issuer"].rstrip("/")
                 elif "server" in sso_config:
                     hostname = sso_config["server"]["hostname"]
@@ -297,18 +303,17 @@ class CarelinkClient:
                 prefix = sso_config["server"]["prefix"]
                 sso_base_url = f"https://{hostname}:{port}/{prefix}"
 
-            if sso_base_url.endswith('/'):
-                sso_base_url = sso_base_url[:-1]
-            token_url = sso_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
+            sso_base_url = sso_base_url.removesuffix("/")
+            token_url = (
+                sso_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
+            )
             config["token_url"] = token_url
         except Exception as e:
-            printdbg(e)
+            _LOGGER.debug("Carelink API: %s", e, exc_info=True)
         return config
 
     # Periodic data from CareLink Cloud
-    async def __get_connect_display_message(
-        self, username, role, patient_id=None
-    ):
+    async def __get_connect_display_message(self, username, role, patient_id=None):
         printdbg("__get_connect_display_message()")
 
         # The Cumulus endpoint answers HTTP 206 "Upgrade application" without these fields in the body
@@ -335,11 +340,11 @@ class CarelinkClient:
             return None
         try:
             # Decode json web token payload
-            payload_b64 = token.split('.')[1]
+            payload_b64 = token.split(".")[1]
             payload_b64_bytes = payload_b64.encode()
             missing_padding = (4 - len(payload_b64_bytes) % 4) % 4
             if missing_padding:
-                payload_b64_bytes += b'=' * missing_padding
+                payload_b64_bytes += b"=" * missing_padding
             payload_bytes = base64.b64decode(payload_b64_bytes)
             payload = payload_bytes.decode()
             payload_json = json.loads(payload)
@@ -351,8 +356,8 @@ class CarelinkClient:
             printdbg(f"Malformed access token: {error}")
             return None
         # Save expiration time
-        token_dt = datetime.fromtimestamp(token_validto, tz=timezone.utc)
-        self.__auth_token_validto = token_dt.strftime('%a %b %d %H:%M:%S UTC %Y')
+        token_dt = datetime.fromtimestamp(token_validto, tz=UTC)
+        self.__auth_token_validto = token_dt.strftime("%a %b %d %H:%M:%S UTC %Y")
         return payload_json
 
     async def __execute_init_procedure(self):
@@ -362,36 +367,53 @@ class CarelinkClient:
 
             if self.__token_data is None:
                 return
-            self.__access_token_payload = await self._get_access_token_payload(self.__token_data)
+            self.__access_token_payload = await self._get_access_token_payload(
+                self.__token_data
+            )
             if self.__access_token_payload is None:
                 return
             try:
-                self.__session_country = self.__access_token_payload["token_details"]["country"]
+                self.__session_country = self.__access_token_payload["token_details"][
+                    "country"
+                ]
 
                 self.__session_config = await self.__get_config_settings()
 
-                self.__session_username = self.__access_token_payload["token_details"]["preferred_username"]
+                self.__session_username = self.__access_token_payload["token_details"][
+                    "preferred_username"
+                ]
                 self.__session_user = await self.__get_my_user()
 
-                if self.__session_user["role"] in ["CARE_PARTNER","CARE_PARTNER_OUS"]:
-                    if not self.__carelink_patient_id:
-                        session_patients = await self.__get_patients()
-                        patient = self.__select_patient(session_patients)
-                        if patient:
-                            self.__carelink_patient_id = patient["username"]
-                            printdbg("Found patient [REDACTED] [REDACTED] ([REDACTED])")
-                        else:
-                            printdbg("No patient found.")
+                if (
+                    self.__session_user["role"] in ["CARE_PARTNER", "CARE_PARTNER_OUS"]
+                    and not self.__carelink_patient_id
+                ):
+                    session_patients = await self.__get_patients()
+                    patient = self.__select_patient(session_patients)
+                    if patient:
+                        self.__carelink_patient_id = patient["username"]
+                        printdbg("Found patient [REDACTED] [REDACTED] ([REDACTED])")
+                    else:
+                        printdbg("No patient found.")
             except Exception as error:
-                printdbg(f"__execute_init_procedure() failed: exception {error}")
+                _LOGGER.debug(
+                    "Carelink API: __execute_init_procedure() failed: exception %s",
+                    error,
+                    exc_info=True,
+                )
                 if self.__last_response_code in AUTH_ERROR_CODES:
                     try:
-                        if await self.__refresh_token(self.__session_config, self.__token_data):
-                            if await self._get_access_token_payload(self.__token_data):
-                                printdbg(f"New token is valid until {self.__auth_token_validto}")
-                                await self._write_token_file(self.__token_data, self.__auth_file_path)
+                        if await self.__refresh_token(
+                            self.__session_config, self.__token_data
+                        ) and await self._get_access_token_payload(self.__token_data):
+                            printdbg(
+                                f"New token is valid until {self.__auth_token_validto}"
+                            )
+                            await self._write_token_file(
+                                self.__token_data, self.__auth_file_path
+                            )
                     except Exception as e:
-                        printdbg(e)
+                        _LOGGER.debug("Carelink API: %s", e, exc_info=True)
                     return
             self.__initialized = True
         return
@@ -403,18 +425,22 @@ class CarelinkClient:
         printdbg(f"Token refresh URL: {token_url}")
 
         user_data = {
-                "refresh_token": token_data["refresh_token"],
-                "client_id":     token_data["client_id"],
-                "grant_type":    "refresh_token"
-                }
+            "refresh_token": token_data["refresh_token"],
+            "client_id": token_data["client_id"],
+            "grant_type": "refresh_token",
+        }
         if "client_secret" in token_data:
             user_data["client_secret"] = token_data["client_secret"]
         try:
             headers = {}
             if "mag-identifier" in token_data:
                 headers["mag-identifier"] = token_data["mag-identifier"]
-            printdbg(f"Trying to refresh token with client_id: {token_data['client_id']}")
-            response = await self.post_async(url=token_url, headers=headers, data=user_data)
+            printdbg(
+                f"Trying to refresh token with client_id: {token_data['client_id']}"
+            )
+            response = await self.post_async(
+                url=token_url, headers=headers, data=user_data
+            )
             self.__last_response_code = response.status_code
             if self.__last_response_code == 200:
                 printdbg("Refreshed token successfully")
@@ -424,7 +450,9 @@ class CarelinkClient:
                 success = True
             else:
                 printdbg(f"Token refresh response body: {response.text}")
-                raise ValueError(f"Failed to refresh token ({self.__last_response_code})")
+                raise ValueError(
+                    f"Failed to refresh token ({self.__last_response_code})"
+                )
         except httpx.TimeoutException as error:
             printdbg(f"Token refresh failed: request timeout - {error}")
             success = False
@@ -444,15 +472,16 @@ class CarelinkClient:
             printdbg("No valid token")
             return False
 
-        token_time = datetime.strptime(auth_token_validto, '%a %b %d %H:%M:%S UTC %Y')
-        token_time = token_time.replace(tzinfo=timezone.utc)
-        time_remaining = token_time - datetime.now(tz=timezone.utc)
+        token_time = datetime.strptime(auth_token_validto, "%a %b %d %H:%M:%S UTC %Y")
+        token_time = token_time.replace(tzinfo=UTC)
+        time_remaining = token_time - datetime.now(tz=UTC)
         if time_remaining < timedelta(seconds=AUTH_EXPIRE_DEADLINE_MINUTES * 60):
             printdbg(f"Current token is valid until {self.__auth_token_validto}")
-            if await self.__refresh_token(self.__session_config, self.__token_data):
-                if await self._get_access_token_payload(self.__token_data):
-                    printdbg(f"New token is valid until {self.__auth_token_validto}")
-                    await self._write_token_file(self.__token_data, self.__auth_file_path)
+            if await self.__refresh_token(
+                self.__session_config, self.__token_data
+            ) and await self._get_access_token_payload(self.__token_data):
+                printdbg(f"New token is valid until {self.__auth_token_validto}")
+                await self._write_token_file(self.__token_data, self.__auth_file_path)
         return True
 
     # Wrapper for data retrival methods
@@ -465,8 +494,7 @@ class CarelinkClient:
                 return None
             role = (
                 "carepartner"
-                if self.__session_user["role"]
-                in ["CARE_PARTNER", "CARE_PARTNER_OUS"]
+                if self.__session_user["role"] in ["CARE_PARTNER", "CARE_PARTNER_OUS"]
                 else "patient"
             )
             return await self.__get_connect_display_message(
@@ -482,11 +510,11 @@ class CarelinkClient:
             directory = os.path.dirname(filename)
             if directory:
                 await asyncio.to_thread(os.makedirs, directory, exist_ok=True)
-            async with aiofiles.open(filename, 'w') as f:
+            async with aiofiles.open(filename, "w") as f:
                 await f.write(json.dumps(obj, indent=4))
             printdbg("Token file written successfully")
             return True
-        except (OSError, IOError) as error:
+        except OSError as error:
             printdbg(f"ERROR: Failed to write token file {filename}: {error}")
             return False
 
@@ -522,7 +550,9 @@ class CarelinkClient:
             printdbg("ERROR: shared token file is missing required fields")
             return None
 
-        printdbg("Shared token file is newer than entry-specific file; using shared seed")
+        printdbg(
+            "Shared token file is newer than entry-specific file; using shared seed"
+        )
         return token_data
 
     async def _process_token_file(self, filename):
@@ -547,21 +577,31 @@ class CarelinkClient:
                     token_data = json.loads(await f.read())
                     file_exists = True
                     used_shared = True
-                    printdbg(f"Found shared token file at: {self.__shared_auth_file_path}")
+                    printdbg(
+                        f"Found shared token file at: {self.__shared_auth_file_path}"
+                    )
             except FileNotFoundError:
-                printdbg(f"Shared auth file {self.__shared_auth_file_path} does not exist.")
+                printdbg(
+                    f"Shared auth file {self.__shared_auth_file_path} does not exist."
+                )
             except (OSError, json.JSONDecodeError) as error:
                 printdbg(f"ERROR: failed parsing shared token file: {error}")
             # Try legacy location as fallback (old installations)
             if not file_exists:
                 try:
-                    async with aiofiles.open(self.__legacy_auth_file_path, mode="r") as f:
+                    async with aiofiles.open(
+                        self.__legacy_auth_file_path, mode="r"
+                    ) as f:
                         token_data = json.loads(await f.read())
                         file_exists = True
                         used_legacy = True
-                        printdbg(f"Found token file at legacy location: {self.__legacy_auth_file_path}")
+                        printdbg(
+                            f"Found token file at legacy location: {self.__legacy_auth_file_path}"
+                        )
                 except FileNotFoundError:
-                    printdbg(f"Legacy auth file {self.__legacy_auth_file_path} also does not exist.")
+                    printdbg(
+                        f"Legacy auth file {self.__legacy_auth_file_path} also does not exist."
+                    )
                 except (OSError, json.JSONDecodeError) as error:
                     printdbg(f"ERROR: failed parsing legacy token file: {error}")
         except (OSError, json.JSONDecodeError) as error:
@@ -570,7 +610,9 @@ class CarelinkClient:
 
         if file_exists:
             cfg_complete = True
-            if token_data is not None and not self._has_required_token_fields(token_data):
+            if token_data is not None and not self._has_required_token_fields(
+                token_data
+            ):
                 for field in ["access_token", "refresh_token", "client_id"]:
                     if field not in token_data:
                         printdbg(f"ERROR: field {field} is missing from token file")
@@ -582,12 +624,17 @@ class CarelinkClient:
                 printdbg(f"Copying token from fallback location to {filename}")
                 await self._write_token_file(token_data, filename)
         else:
-            if self.__carelink_access_token and self.__carelink_refresh_token and self.__client_id:
+            if (
+                self.__carelink_access_token
+                and self.__carelink_refresh_token
+                and self.__client_id
+            ):
                 printdbg("Found static configuration. Create Authentificaiton file.")
-                token_data = {"access_token": self.__carelink_access_token,
-                             "refresh_token": self.__carelink_refresh_token,
-                             "client_id": self.__client_id,
-                             }
+                token_data = {
+                    "access_token": self.__carelink_access_token,
+                    "refresh_token": self.__carelink_refresh_token,
+                    "client_id": self.__client_id,
+                }
                 if self.__client_secret:
                     token_data["client_secret"] = self.__client_secret
                 if self.__mag_identifier:
@@ -622,12 +669,14 @@ class CarelinkClient:
             result = asyncio.run(self.get_recent_data())
             print(f"data: {result}")
 
-if __name__ == "__main__":
 
+if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Retrieve recent data from last 24h from Medtronic Carelink."
     )
-    parser.add_argument("-i", "--patientId", dest="carelink_patient", help="Carelink Patient ID")
+    parser.add_argument(
+        "-i", "--patientId", dest="carelink_patient", help="Carelink Patient ID"
+    )
     parser.add_argument("-t", "--token", dest="token", help="Carelink Token")
     parser.add_argument("-r", "--rtoken", dest="refresh_token", help="Refresh Token")
     parser.add_argument("-c", "--clientid", dest="client_id", help="Client ID")
@@ -636,12 +685,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     TESTAPI = CarelinkClient(
-        carelink_token = args.token,
-        carelink_patient_id = args.carelink_patient,
-        carelink_refresh_token = args.refresh_token,
-        client_id = args.client_id,
-        client_secret = args.client_secret,
-        mag_identifier = args.mag_identifier
+        carelink_token=args.token,
+        carelink_patient_id=args.carelink_patient,
+        carelink_refresh_token=args.refresh_token,
+        client_id=args.client_id,
+        client_secret=args.client_secret,
+        mag_identifier=args.mag_identifier,
     )
 
     TESTAPI.run_in_console()

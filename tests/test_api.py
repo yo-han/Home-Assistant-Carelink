@@ -1,11 +1,11 @@
 """Tests for the Carelink API client."""
+
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiofiles
 import httpx
 import pytest
-
-from custom_components.carelink.api import CarelinkClient
 
 
 class TestCarelinkClient:
@@ -94,7 +94,9 @@ class TestCarelinkClient:
     async def test_fetch_async_timeout(self, mock_carelink_client):
         """Test fetch_async handles timeout exception."""
         mock_client = MagicMock()
-        mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("Connection timed out"))
+        mock_client.get = AsyncMock(
+            side_effect=httpx.TimeoutException("Connection timed out")
+        )
         mock_carelink_client._async_client = mock_client
 
         with pytest.raises(httpx.TimeoutException):
@@ -116,7 +118,9 @@ class TestCarelinkClient:
     async def test_post_async_timeout(self, mock_carelink_client):
         """Test post_async handles timeout exception."""
         mock_client = MagicMock()
-        mock_client.post = AsyncMock(side_effect=httpx.TimeoutException("Connection timed out"))
+        mock_client.post = AsyncMock(
+            side_effect=httpx.TimeoutException("Connection timed out")
+        )
         mock_carelink_client._async_client = mock_client
 
         with pytest.raises(httpx.TimeoutException):
@@ -129,7 +133,9 @@ class TestCarelinkClient:
     async def test_post_async_request_error(self, mock_carelink_client):
         """Test post_async handles request error."""
         mock_client = MagicMock()
-        mock_client.post = AsyncMock(side_effect=httpx.RequestError("Connection failed"))
+        mock_client.post = AsyncMock(
+            side_effect=httpx.RequestError("Connection failed")
+        )
         mock_carelink_client._async_client = mock_client
 
         with pytest.raises(httpx.RequestError):
@@ -143,7 +149,9 @@ class TestCarelinkClient:
 class TestTokenProcessing:
     """Tests for token processing methods."""
 
-    async def test_get_access_token_payload_valid(self, mock_carelink_client, mock_token_data):
+    async def test_get_access_token_payload_valid(
+        self, mock_carelink_client, mock_token_data
+    ):
         """Test extracting payload from valid JWT token."""
         result = await mock_carelink_client._get_access_token_payload(mock_token_data)
 
@@ -180,11 +188,13 @@ class TestWriteTokenFile:
         await mock_carelink_client._write_token_file(token_data, str(token_file))
 
         assert token_file.exists()
-        with open(token_file) as f:
-            saved_data = json.load(f)
+        async with aiofiles.open(token_file) as f:
+            saved_data = json.loads(await f.read())
         assert saved_data == token_data
 
-    async def test_write_token_file_creates_directory(self, mock_carelink_client, tmp_path):
+    async def test_write_token_file_creates_directory(
+        self, mock_carelink_client, tmp_path
+    ):
         """Test that writing token file creates parent directories."""
         token_file = tmp_path / "subdir" / "token.json"
         token_data = {"access_token": "test"}
@@ -197,11 +207,13 @@ class TestWriteTokenFile:
 class TestProcessTokenFile:
     """Tests for token file processing."""
 
-    async def test_process_token_file_valid(self, mock_carelink_client, tmp_path, mock_token_data):
+    async def test_process_token_file_valid(
+        self, mock_carelink_client, tmp_path, mock_token_data
+    ):
         """Test processing a valid token file."""
         token_file = tmp_path / "token.json"
-        with open(token_file, "w") as f:
-            json.dump(mock_token_data, f)
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write(json.dumps(mock_token_data))
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
@@ -226,26 +238,32 @@ class TestProcessTokenFile:
     ):
         """Test processing token file with missing required fields."""
         token_file = tmp_path / "token.json"
-        incomplete_data = {"access_token": "test"}  # Missing refresh_token and client_id
+        incomplete_data = {
+            "access_token": "test"
+        }  # Missing refresh_token and client_id
 
-        with open(token_file, "w") as f:
-            json.dump(incomplete_data, f)
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write(json.dumps(incomplete_data))
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
         assert result is None
 
-    async def test_process_token_file_invalid_json(self, mock_carelink_client, tmp_path):
+    async def test_process_token_file_invalid_json(
+        self, mock_carelink_client, tmp_path
+    ):
         """Test processing token file with invalid JSON."""
         token_file = tmp_path / "token.json"
-        with open(token_file, "w") as f:
-            f.write("not valid json {{{")
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write("not valid json {{{")
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
         assert result is None
 
-    async def test_process_token_file_permission_error(self, mock_carelink_client, tmp_path):
+    async def test_process_token_file_permission_error(
+        self, mock_carelink_client, tmp_path
+    ):
         """Test processing token file with permission error (OSError)."""
         token_file = tmp_path / "token.json"
 

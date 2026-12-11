@@ -1,0 +1,125 @@
+# CI for a Python project, from the shared template in dotfiles (templates/ci). Edit it there, not here:
+# dot status reports any difference. The folder comes from `python: <folder>` in .github/ci-dirs
+# (default: the repository root). Every tool runs with its own defaults.
+name: CI (Python)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-python-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  project:
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      path: ${{ steps.find.outputs.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Find the folder
+        id: find
+        run: |
+          path=.
+          if [ -f .github/ci-dirs ]; then
+            named=$(sed -n 's/^python:[[:space:]]*//p' .github/ci-dirs)
+            if [ -n "$named" ]; then path=$named; fi
+          fi
+          if [ ! -f "$path/.python-version" ]; then
+            echo "::error::No .python-version in $path: the template reads the Python version from it"
+            exit 1
+          fi
+          if [ ! -f "$path/uv.lock" ] && { [ ! -f "$path/requirements.txt" ] || [ ! -f "$path/requirements-dev.txt" ]; }; then
+            echo "::error::$path needs uv.lock, or requirements.txt with requirements-dev.txt"
+            exit 1
+          fi
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: project
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ needs.project.outputs.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: ${{ needs.project.outputs.path }}/.python-version
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --locked
+          else
+            uv venv && uv pip install -r requirements.txt -r requirements-dev.txt
+          fi
+      - name: Lint (ruff)
+        run: uv run --no-sync ruff check
+      - name: Format (ruff)
+        run: uv run --no-sync ruff format --check
+      - name: Test
+        run: uv run --no-sync pytest
+
+  audit:
+    needs: project
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ needs.project.outputs.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: ${{ needs.project.outputs.path }}/.python-version
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Audit the dependencies (pip-audit)
+        run: |
+          if [ -f uv.lock ]; then
+            uv export --locked --no-dev --no-hashes --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          else
+            cp requirements.txt "$RUNNER_TEMP/requirements.txt"
+          fi
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt"
+
+  gitleaks:
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            range=$HEAD
+          else
+            range="$BASE..$HEAD"
+          fi
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="$range" .

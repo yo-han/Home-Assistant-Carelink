@@ -1,10 +1,12 @@
 """Tests for the Nightscout uploader."""
+
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
+import aiofiles
 import pytest
 
 from custom_components.carelink.nightscout_uploader import NightscoutUploader
@@ -25,8 +27,10 @@ class TestNightscoutUploaderInit:
             nightscout_secret="secret",
         )
         # URL should be lowercased and trailing slash removed
-        assert str(uploader._NightscoutUploader__nightscout_url) == "https://nightscout.example.com"
-
+        assert (
+            str(uploader._NightscoutUploader__nightscout_url)
+            == "https://nightscout.example.com"
+        )
 
     def test_init_secret_hashing(self):
         """Test that secret is hashed with SHA1."""
@@ -200,10 +204,12 @@ class TestNightscoutDataTransformation:
                 "2024-01-15T12:00:00+00:00",
             ),
             (
-                {"activeInsulin": {
-                    "amount": 2.5,
-                    "datetime": "2024-01-15T13:00:00+01:00",
-                }},
+                {
+                    "activeInsulin": {
+                        "amount": 2.5,
+                        "datetime": "2024-01-15T13:00:00+01:00",
+                    }
+                },
                 "2024-01-15T12:00:00+00:00",
             ),
             (
@@ -251,13 +257,15 @@ class TestNightscoutDataTransformation:
         self, mock_nightscout_uploader, mock_recent_data
     ):
         """A previous IOB reading retains its age alongside the latest reservoir."""
-        mock_recent_data.update({
-            "conduitBatteryStatus": "NORMAL",
-            "systemStatusMessage": "NORMAL",
-            "pumpSuspended": False,
-            "lastMedicalDeviceDataUpdateServerTime": 1705320000000,
-            "sgs": [],
-        })
+        mock_recent_data.update(
+            {
+                "conduitBatteryStatus": "NORMAL",
+                "systemStatusMessage": "NORMAL",
+                "pumpSuspended": False,
+                "lastMedicalDeviceDataUpdateServerTime": 1705320000000,
+                "sgs": [],
+            }
+        )
 
         with patch.object(
             mock_nightscout_uploader,
@@ -386,15 +394,18 @@ class TestNightscoutDataTransformation:
         sgs = [{"timestamp": "2024-01-15T12:00:00.000Z", "sg": 100}]
         timezone = ZoneInfo("UTC")
 
-        with patch.object(
-            mock_nightscout_uploader,
-            "_NightscoutUploader__setDeviceStatus",
-            new_callable=AsyncMock,
-        ), patch.object(
-            mock_nightscout_uploader,
-            "_NightscoutUploader__setSGS",
-            new_callable=AsyncMock,
-        ) as set_sgs:
+        with (
+            patch.object(
+                mock_nightscout_uploader,
+                "_NightscoutUploader__setDeviceStatus",
+                new_callable=AsyncMock,
+            ),
+            patch.object(
+                mock_nightscout_uploader,
+                "_NightscoutUploader__setSGS",
+                new_callable=AsyncMock,
+            ) as set_sgs,
+        ):
             await mock_nightscout_uploader._NightscoutUploader__slice_recent_data_for_transmission(
                 {"sgs": sgs, "lastSGTrend": "DOWN"},
                 timezone,
@@ -578,7 +589,9 @@ class TestNightscoutDataTransformation:
         assert trend == "FortyFiveUp"
         assert delta == 5
 
-    def test_ns_trend_boundary_forty_five_down_at_minus_5(self, mock_nightscout_uploader):
+    def test_ns_trend_boundary_forty_five_down_at_minus_5(
+        self, mock_nightscout_uploader
+    ):
         """Test trend at boundary delta=-5 (should be FortyFiveDown, not SingleDown)."""
         present = {"sg": 95}
         past = {"sg": 100}
@@ -750,7 +763,7 @@ class TestNightscoutDeduplication:
         )
 
         # Simulate a seen fingerprint and save
-        uploader1._seen_fingerprints["abc123"] = datetime.now(timezone.utc).isoformat()
+        uploader1._seen_fingerprints["abc123"] = datetime.now(UTC).isoformat()
         await uploader1._save_dedup_state()
 
         # New instance should load the saved state
@@ -765,7 +778,7 @@ class TestNightscoutDeduplication:
 
     async def test_purge_removes_old_fingerprints(self, mock_nightscout_uploader):
         """Fingerprints older than 25 hours are removed by purge."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         old_ts = (now - timedelta(hours=26)).isoformat()
         recent_ts = (now - timedelta(hours=1)).isoformat()
 
@@ -795,8 +808,8 @@ class TestNightscoutDeduplication:
         )
         # Write invalid JSON to the dedup file
         dedup_file = os.path.join(str(tmp_path), "carelink_ns_dedup_corrupt_test.json")
-        with open(dedup_file, "w") as f:
-            f.write("{not valid json")
+        async with aiofiles.open(dedup_file, "w") as f:
+            await f.write("{not valid json")
 
         await uploader._load_dedup_state()
 
@@ -817,7 +830,7 @@ class TestNightscoutDeduplication:
         assert uploader._seen_fingerprints == {}
 
         # Add a fingerprint in memory
-        uploader._seen_fingerprints["new_fp"] = datetime.now(timezone.utc).isoformat()
+        uploader._seen_fingerprints["new_fp"] = datetime.now(UTC).isoformat()
 
         # Second load should be a no-op (guard by _dedup_loaded)
         await uploader._load_dedup_state()
