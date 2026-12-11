@@ -46,7 +46,7 @@ class CarelinkAuth:
             logger.info(f"Starting login for region: {self.region}")
             endpoint_config = self._resolve_endpoint_config()
 
-            sso_config, api_base_url, is_auth0 = endpoint_config
+            _sso_config, _api_base_url, is_auth0 = endpoint_config
 
             if is_auth0:
                 token_data = self._do_login_auth0(endpoint_config)
@@ -60,8 +60,8 @@ class CarelinkAuth:
 
             return False
 
-        except Exception as e:
-            logger.exception(f"Login failed: {e}")
+        except Exception:
+            logger.exception("Login failed")
             raise
 
     def _resolve_endpoint_config(self):
@@ -151,22 +151,22 @@ class CarelinkAuth:
 
             while waited < max_wait:
                 for request in driver.requests:
-                    if request.response:
-                        if request.response.status_code == 302:
-                            if "location" in request.response.headers:
-                                location = request.response.headers["location"]
-                                if redirect_url in location:
-                                    code_match = re.search(r"code=([^&]+)", location)
-                                    if code_match:
-                                        code = code_match.group(1)
-                                        state = None
-                                        state_match = re.search(
-                                            r"state=([^&]+)", location
-                                        )
-                                        if state_match:
-                                            state = state_match.group(1)
-                                        logger.info("Got authorization code")
-                                        return (code, state)
+                    if (
+                        request.response
+                        and request.response.status_code == 302
+                        and "location" in request.response.headers
+                    ):
+                        location = request.response.headers["location"]
+                        if redirect_url in location:
+                            code_match = re.search(r"code=([^&]+)", location)
+                            if code_match:
+                                code = code_match.group(1)
+                                state = None
+                                state_match = re.search(r"state=([^&]+)", location)
+                                if state_match:
+                                    state = state_match.group(1)
+                                logger.info("Got authorization code")
+                                return (code, state)
                 sleep(0.5)
                 waited += 0.5
 

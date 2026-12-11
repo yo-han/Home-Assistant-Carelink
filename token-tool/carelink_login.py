@@ -187,22 +187,24 @@ def do_captcha(url, redirect_url):
             )
 
         for request in driver.requests:
-            if request.response:
-                if request.response.status_code == 302:
-                    if "location" in request.response.headers:
-                        location = request.response.headers["location"]
-                        if redirect_url in location:
-                            # Use more specific regex to avoid capturing extra params
-                            code_match = re.search(r"code=([^&]+)", location)
-                            if code_match:
-                                code = code_match.group(1)
-                                state = None
-                                state_match = re.search(r"state=([^&]+)", location)
-                                if state_match:
-                                    state = state_match.group(1)
-                                print("\nLogin successful! Closing browser...")
-                                driver.quit()
-                                return (code, state)
+            if (
+                request.response
+                and request.response.status_code == 302
+                and "location" in request.response.headers
+            ):
+                location = request.response.headers["location"]
+                if redirect_url in location:
+                    # Use more specific regex to avoid capturing extra params
+                    code_match = re.search(r"code=([^&]+)", location)
+                    if code_match:
+                        code = code_match.group(1)
+                        state = None
+                        state_match = re.search(r"state=([^&]+)", location)
+                        if state_match:
+                            state = state_match.group(1)
+                        print("\nLogin successful! Closing browser...")
+                        driver.quit()
+                        return (code, state)
         sleep(0.1)
 
 
@@ -248,7 +250,7 @@ def write_datafile(obj, filename):
 
 
 def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    sso_config, api_base_url, _is_auth0 = endpoint_config
 
     # Step 1: Initialize client
     print("\nStep 1/4: Initializing client...")
@@ -301,7 +303,7 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
 
     # Step 3: Browser login
     print("Step 3/4: Browser login required...")
-    captcha_code, captcha_sso_state = do_captcha(
+    captcha_code, _captcha_sso_state = do_captcha(
         captcha_url, sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"]
     )
 
@@ -381,7 +383,7 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
 
 
 def do_login_auth0(endpoint_config, logindata_file):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    sso_config, api_base_url, _is_auth0 = endpoint_config
 
     print("\nStep 1/2: Preparing authorization...")
     auth_params = {
@@ -397,7 +399,7 @@ def do_login_auth0(endpoint_config, logindata_file):
     captcha_url = f"{authorize_url}?{'&'.join(f'{key}={value}' for key, value in auth_params.items())}"
 
     print("Step 2/2: Browser login required...")
-    captcha_code, captcha_sso_state = do_captcha(
+    captcha_code, _captcha_sso_state = do_captcha(
         captcha_url, sso_config["client"]["redirect_uri"]
     )
 
@@ -427,7 +429,7 @@ def do_login_auth0(endpoint_config, logindata_file):
 
 
 def do_login(endpoint_config, logindata_file, rsa_keysize):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    _sso_config, _api_base_url, is_auth0 = endpoint_config
 
     if is_auth0:
         return do_login_auth0(endpoint_config, logindata_file)

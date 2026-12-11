@@ -126,17 +126,19 @@ def do_captcha(url, redirect_url):
 
     while True:
         for request in driver.requests:
-            if request.response:
-                if request.response.status_code == 302:
-                    if "location" in request.response.headers:
-                        location = request.response.headers["location"]
-                        if redirect_url in location:
-                            code = re.search(r"code=(.*)", location).group(1)
-                            state = None
-                            if "state=" in location:
-                                state = re.search(r"state=(.*)", location).group(1)
-                            driver.quit()
-                            return (code, state)
+            if (
+                request.response
+                and request.response.status_code == 302
+                and "location" in request.response.headers
+            ):
+                location = request.response.headers["location"]
+                if redirect_url in location:
+                    code = re.search(r"code=(.*)", location).group(1)
+                    state = None
+                    if "state=" in location:
+                        state = re.search(r"state=(.*)", location).group(1)
+                    driver.quit()
+                    return (code, state)
         sleep(0.1)
 
 
@@ -174,7 +176,7 @@ def write_datafile(obj, filename):
 
 
 def do_login_non_auth0(endpoint_config):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    sso_config, api_base_url, _is_auth0 = endpoint_config
 
     # step 1 initialize
     data = {
@@ -310,7 +312,7 @@ def do_login_non_auth0(endpoint_config):
 
 
 def do_login_auth0(endpoint_config):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    sso_config, api_base_url, _is_auth0 = endpoint_config
     auth_params = {
         "client_id": sso_config["client"]["client_id"],
         "response_type": "code",
@@ -322,7 +324,7 @@ def do_login_auth0(endpoint_config):
         api_base_url + sso_config["system_endpoints"]["authorization_endpoint_path"]
     )
     captcha_url = f"{authorize_url}?{'&'.join(f'{key}={value}' for key, value in auth_params.items())}"
-    captcha_code, captcha_sso_state = do_captcha(
+    captcha_code, _captcha_sso_state = do_captcha(
         captcha_url, sso_config["client"]["redirect_uri"]
     )
 
@@ -353,7 +355,7 @@ def do_login_auth0(endpoint_config):
 
 
 def do_login(endpoint_config):
-    sso_config, api_base_url, is_auth0 = endpoint_config
+    _sso_config, _api_base_url, is_auth0 = endpoint_config
 
     if is_auth0:
         return do_login_auth0(endpoint_config)
@@ -365,7 +367,8 @@ def read_data_file(file):
     token_data = None
     if os.path.isfile(file):
         try:
-            token_data = json.loads(open(file, "r").read())
+            with open(file) as f:
+                token_data = json.load(f)
         except json.JSONDecodeError:
             print("failed parsing json")
 
