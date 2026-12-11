@@ -4,7 +4,11 @@ import sys
 from typing import Any
 from unittest.mock import MagicMock
 
+import httpx2
 import pytest
+
+# Home Assistant aliases httpx to httpx2 at startup; the tests mock Home Assistant, so do it here.
+httpx2.alias_httpx()
 
 
 def _create_mock_modules() -> dict[str, MagicMock]:
