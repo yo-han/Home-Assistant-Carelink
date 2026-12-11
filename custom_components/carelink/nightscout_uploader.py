@@ -186,7 +186,7 @@ class NightscoutUploader:
         return response
 
     def __get_carbs(self, input_insulin, input_meal):
-        result = dict()
+        result = {}
         for marker in input_insulin:
             for entry in marker.items():
                 for meal in input_meal:
@@ -195,9 +195,9 @@ class NightscoutUploader:
         return result
 
     def __get_dict_values(self, input, key, value):
-        result = list()
+        result = []
         for marker in input:
-            markerDict = dict()
+            markerDict = {}
             if (
                 key in marker
                 and marker["data"]
@@ -216,9 +216,9 @@ class NightscoutUploader:
             yield key, value
 
     def __get_treatments(self, input, key, value):
-        result = list()
+        result = []
         for marker in input:
-            markerDict = dict()
+            markerDict = {}
             isType = False
             for k, v in self.__traverse(marker):
                 if key == k and v == value:
@@ -394,7 +394,7 @@ class NightscoutUploader:
         return self.__getMsgEntries(alerts, tz)
 
     def __getMsgEntries(self, raw, tz):
-        result = list()
+        result = []
         for msg in raw:
             date, date_string = self.__getDataStringFromIso(msg["dateTime"], tz)
             # Handle both numeric and string faultId values (Simplera sensor uses strings)
@@ -414,25 +414,25 @@ class NightscoutUploader:
                 and int(msg["additionalInfo"]["sg"]) < 400
             ):
                 result.append(
-                    dict(
-                        timestamp=date,
-                        enteredBy=NS_USER_AGENT,
-                        created_at=date_string,
-                        eventType="Note",
-                        glucoseType="sensor",
-                        glucose=float(msg["additionalInfo"]["sg"]),
-                        notes=self.__getNote(message_id),
-                    )
+                    {
+                        "timestamp": date,
+                        "enteredBy": NS_USER_AGENT,
+                        "created_at": date_string,
+                        "eventType": "Note",
+                        "glucoseType": "sensor",
+                        "glucose": float(msg["additionalInfo"]["sg"]),
+                        "notes": self.__getNote(message_id),
+                    }
                 )
             else:
                 result.append(
-                    dict(
-                        timestamp=date,
-                        enteredBy=NS_USER_AGENT,
-                        created_at=date_string,
-                        eventType="Note",
-                        notes=self.__getNote(message_id),
-                    )
+                    {
+                        "timestamp": date,
+                        "enteredBy": NS_USER_AGENT,
+                        "created_at": date_string,
+                        "eventType": "Note",
+                        "notes": self.__getNote(message_id),
+                    }
                 )
         return result
 
@@ -464,50 +464,50 @@ class NightscoutUploader:
         return self.__getSGSEntries(sgs, tz, last_sg_trend)
 
     def __getBasalEntries(self, raw, tz):
-        result = list()
+        result = []
         for basal in raw:
             _, date_string = self.__getDataStringFromIso(basal["timestamp"], tz)
             result.append(
-                dict(
-                    enteredBy=NS_USER_AGENT,
-                    eventType="Temp Basal",
-                    duration=5,
-                    absolute=basal["data"]["dataValues"]["bolusAmount"],
-                    created_at=date_string,
-                )
+                {
+                    "enteredBy": NS_USER_AGENT,
+                    "eventType": "Temp Basal",
+                    "duration": 5,
+                    "absolute": basal["data"]["dataValues"]["bolusAmount"],
+                    "created_at": date_string,
+                }
             )
         return result
 
     def __getAutoBolusEntries(self, raw, tz):
-        result = list()
+        result = []
         for corr in raw:
             date, date_string = self.__getDataStringFromIso(corr["timestamp"], tz)
             result.append(
-                dict(
-                    device=NS_USER_AGENT,
-                    timestamp=date,
-                    enteredBy=NS_USER_AGENT,
-                    created_at=date_string,
-                    eventType="Correction Bolus",
-                    insulin=corr["data"]["dataValues"]["deliveredFastAmount"],
-                )
+                {
+                    "device": NS_USER_AGENT,
+                    "timestamp": date,
+                    "enteredBy": NS_USER_AGENT,
+                    "created_at": date_string,
+                    "eventType": "Correction Bolus",
+                    "insulin": corr["data"]["dataValues"]["deliveredFastAmount"],
+                }
             )
         return result
 
     def __getMealEntries(self, meals, tz):
-        result = list()
+        result = []
         for time, info in meals.items():
             date, date_string = self.__getDataStringFromIso(time, tz)
             result.append(
-                dict(
-                    timestamp=date,
-                    enteredBy=NS_USER_AGENT,
-                    created_at=date_string,
-                    eventType="Meal",
-                    glucoseType="sensor",
-                    carbs=info["carb"],
-                    insulin=info["insulin"],
-                )
+                {
+                    "timestamp": date,
+                    "enteredBy": NS_USER_AGENT,
+                    "created_at": date_string,
+                    "eventType": "Meal",
+                    "glucoseType": "sensor",
+                    "carbs": info["carb"],
+                    "insulin": info["insulin"],
+                }
             )
         return result
 
@@ -622,7 +622,7 @@ class NightscoutUploader:
         return direction
 
     def __getSGSEntries(self, sgs, tz, last_sg_trend=None):
-        result = list()
+        result = []
         ordered_sgs = sorted(
             sgs,
             key=lambda sg: self.__getTimestampFromIso(sg["timestamp"]),
@@ -641,16 +641,16 @@ class NightscoutUploader:
                 trend = self.__getCarelinkTrendDirection(last_sg_trend)
             date, date_string = self.__getDataStringFromIso(sg["timestamp"], tz)
             result.append(
-                dict(
-                    device=NS_USER_AGENT,
-                    direction=trend,
-                    delta=delta,
-                    type="sgv",
-                    sgv=float(sg["sg"]),
-                    date=date,
-                    dateString=date_string,
-                    noise=1,
-                )
+                {
+                    "device": NS_USER_AGENT,
+                    "direction": trend,
+                    "delta": delta,
+                    "type": "sgv",
+                    "sgv": float(sg["sg"]),
+                    "date": date,
+                    "dateString": date_string,
+                    "noise": 1,
+                }
             )
         return result
 

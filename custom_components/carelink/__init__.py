@@ -283,7 +283,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         recent_data = await self.client.get_recent_data()
 
         if recent_data is None:
-            recent_data = dict()
+            recent_data = {}
         if recent_data and "patientData" in recent_data:
             recent_data = recent_data["patientData"]
 
