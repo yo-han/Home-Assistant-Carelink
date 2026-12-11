@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
+import aiofiles
 import pytest
 
 from custom_components.carelink.nightscout_uploader import NightscoutUploader
@@ -807,8 +808,8 @@ class TestNightscoutDeduplication:
         )
         # Write invalid JSON to the dedup file
         dedup_file = os.path.join(str(tmp_path), "carelink_ns_dedup_corrupt_test.json")
-        with open(dedup_file, "w") as f:
-            f.write("{not valid json")
+        async with aiofiles.open(dedup_file, "w") as f:
+            await f.write("{not valid json")
 
         await uploader._load_dedup_state()
 

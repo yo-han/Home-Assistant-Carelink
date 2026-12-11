@@ -3,6 +3,7 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiofiles
 import httpx
 import pytest
 
@@ -187,8 +188,8 @@ class TestWriteTokenFile:
         await mock_carelink_client._write_token_file(token_data, str(token_file))
 
         assert token_file.exists()
-        with open(token_file) as f:
-            saved_data = json.load(f)
+        async with aiofiles.open(token_file) as f:
+            saved_data = json.loads(await f.read())
         assert saved_data == token_data
 
     async def test_write_token_file_creates_directory(
@@ -211,8 +212,8 @@ class TestProcessTokenFile:
     ):
         """Test processing a valid token file."""
         token_file = tmp_path / "token.json"
-        with open(token_file, "w") as f:
-            json.dump(mock_token_data, f)
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write(json.dumps(mock_token_data))
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
@@ -241,8 +242,8 @@ class TestProcessTokenFile:
             "access_token": "test"
         }  # Missing refresh_token and client_id
 
-        with open(token_file, "w") as f:
-            json.dump(incomplete_data, f)
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write(json.dumps(incomplete_data))
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
@@ -253,8 +254,8 @@ class TestProcessTokenFile:
     ):
         """Test processing token file with invalid JSON."""
         token_file = tmp_path / "token.json"
-        with open(token_file, "w") as f:
-            f.write("not valid json {{{")
+        async with aiofiles.open(token_file, "w") as f:
+            await f.write("not valid json {{{")
 
         result = await mock_carelink_client._process_token_file(str(token_file))
 
