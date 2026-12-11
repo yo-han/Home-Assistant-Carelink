@@ -146,7 +146,7 @@ def local_ip():
         ip = s.getsockname()[0]
         s.close()
         return jsonify({"ip": ip})
-    except Exception:
+    except OSError:
         return jsonify({"ip": None})
 
 

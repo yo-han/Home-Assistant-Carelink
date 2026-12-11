@@ -17,14 +17,13 @@ import random
 import re
 import secrets
 import string
-import sys
 import time
 import uuid
 from time import sleep
 
 import OpenSSL
 import requests
-from selenium.common.exceptions import NoSuchElementException
+from selenium.common.exceptions import NoSuchElementException, WebDriverException
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 from seleniumwire import webdriver
@@ -173,7 +172,7 @@ def do_captcha(url, redirect_url):
                 print("\nCredentials filled! Please solve the CAPTCHA.")
             else:
                 print("\nCould not auto-fill all fields. Please enter manually.")
-        except Exception as e:
+        except WebDriverException as e:
             print(f"\nAuto-fill failed: {e}")
             print("Please enter credentials manually.")
 
@@ -512,7 +511,7 @@ def main():
         print("=" * 50)
         print(f"\nError: {e!s}")
         print("\nPlease try again or check your credentials.")
-        sys.exit(1)
+        raise SystemExit(1) from e
 
 
 if __name__ == "__main__":
