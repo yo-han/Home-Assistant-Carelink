@@ -232,6 +232,15 @@ class TestGetSg:
         assert result is not None
         assert result["sg"] == 125
 
+    def test_get_sg_logs_unparseable_data(self, caplog):
+        """Test that unparseable SG data is logged with its exception."""
+        result = get_sg(None, 0)
+
+        assert result is None
+        record = caplog.records[-1]
+        assert "sg data could not be tracked" in record.getMessage()
+        assert record.exc_info is not None
+
 
 class TestGetActiveNotification:
     """Tests for the get_active_notification function.
@@ -302,6 +311,17 @@ class TestGetActiveNotification:
         result = get_active_notification(last_alarm, notifications)
 
         assert result == last_alarm
+
+    def test_unparseable_notifications_are_logged(self, caplog):
+        """Test that unparseable notification data is logged with its exception."""
+        last_alarm = {"GUID": "alarm-guid-123"}
+
+        result = get_active_notification(last_alarm, None)
+
+        assert result == last_alarm
+        record = caplog.records[-1]
+        assert "active notification" in record.getMessage()
+        assert record.exc_info is not None
 
 
 class TestGetLastMarker:

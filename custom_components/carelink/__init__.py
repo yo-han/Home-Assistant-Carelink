@@ -615,10 +615,9 @@ def get_sg(sgs: list, pos: int) -> dict:
             return sorted_array[pos]
         else:
             return None
-    except Exception as error:
-        _LOGGER.error(
-            "the sg data could not be tracked correctly. A unknown error happened while parsing the data.",
-            error,
+    except Exception:
+        _LOGGER.exception(
+            "the sg data could not be tracked correctly. A unknown error happened while parsing the data."
         )
         return None
 
@@ -637,10 +636,9 @@ def get_active_notification(last_alarm: list, notifications: list) -> dict:
                 if last_alarm["GUID"] == entry["referenceGUID"]:
                     return None
             return last_alarm
-    except Exception as error:
-        _LOGGER.error(
-            "Check if your Carelink data contains an active notification, it seems to be missing.",
-            error,
+    except Exception:
+        _LOGGER.exception(
+            "Check if your Carelink data contains an active notification, it seems to be missing."
         )
         return last_alarm
 
