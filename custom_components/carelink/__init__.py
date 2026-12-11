@@ -246,12 +246,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 await entry_data[CLIENT].close()
             except Exception as error:
-                _LOGGER.warning("Failed to close Carelink client: %s", error)
+                _LOGGER.warning(
+                    "Failed to close Carelink client: %s", error, exc_info=True
+                )
         if UPLOADER in entry_data:
             try:
                 await entry_data[UPLOADER].close()
             except Exception as error:
-                _LOGGER.warning("Failed to close Nightscout uploader: %s", error)
+                _LOGGER.warning(
+                    "Failed to close Nightscout uploader: %s", error, exc_info=True
+                )
 
     return unload_ok
 
@@ -298,10 +302,8 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
             _LOGGER.debug("Using timezone %s", DEFAULT_TIME_ZONE)
 
-        except Exception as error:
-            _LOGGER.error(
-                "Can not set timezone to %s. The error was: %s", timezone_map, error
-            )
+        except Exception:
+            _LOGGER.exception("Can not set timezone to %s", timezone_map)
             timezone = ZoneInfo("Europe/London")
 
         _LOGGER.debug("Using timezone %s", DEFAULT_TIME_ZONE)
@@ -668,9 +670,9 @@ def get_last_marker(marker_type: str, markers: list) -> dict:
             index_error,
         )
         return None
-    except Exception as error:
-        _LOGGER.error(
+    except Exception:
+        _LOGGER.exception(
             "the marker with type '%s' could not be tracked correctly. A unknown error happened while parsing the data.",
-            error,
+            marker_type,
         )
         return None

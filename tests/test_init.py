@@ -441,6 +441,15 @@ class TestGetLastMarker:
         # Should return the 18:00 marker (most recent)
         assert result["ATTRS"]["amount"] == 60
 
+    def test_unparseable_markers_are_logged_with_type(self, caplog):
+        """Test that an unexpected parse error logs the marker type and traceback."""
+        result = get_last_marker("MEAL", None)
+
+        assert result is None
+        record = caplog.records[-1]
+        assert "the marker with type 'MEAL'" in record.getMessage()
+        assert record.exc_info is not None
+
 
 class TestMigrateLegacyLogindata:
     """Tests for the _migrate_legacy_logindata function."""

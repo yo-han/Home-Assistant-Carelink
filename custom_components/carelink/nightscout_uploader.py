@@ -251,7 +251,11 @@ class NightscoutUploader:
         try:
             data = self.__getDeviceStatus(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setDeviceStatus() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setDeviceStatus() exception: %s",
+                error,
+                exc_info=True,
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "devicestatus")
 
@@ -260,7 +264,9 @@ class NightscoutUploader:
         try:
             data = self.__getSGS(rawdata, tz, last_sg_trend)
         except Exception as error:
-            printdbg(f"__setSGS() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setSGS() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "entries")
 
@@ -269,7 +275,9 @@ class NightscoutUploader:
         try:
             data = self.__getBasal(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setBasal() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setBasal() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 
@@ -278,7 +286,9 @@ class NightscoutUploader:
         try:
             data = self.__getBolus(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setBolus() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setBolus() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 
@@ -287,7 +297,9 @@ class NightscoutUploader:
         try:
             data = self.__getAutoBolus(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setAutoBolus() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setAutoBolus() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 
@@ -296,7 +308,9 @@ class NightscoutUploader:
         try:
             data = self.__getAlarms(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setAlarms() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setAlarms() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 
@@ -305,7 +319,9 @@ class NightscoutUploader:
         try:
             data = self.__getMsgs(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setMsgs() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setMsgs() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 
@@ -314,7 +330,9 @@ class NightscoutUploader:
         try:
             data = self.__getAlerts(rawdata, tz)
         except Exception as error:
-            printdbg(f"__setAlerts() exception: {error}")
+            _LOGGER.debug(
+                "Nightscout API: __setAlerts() exception: %s", error, exc_info=True
+            )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
 

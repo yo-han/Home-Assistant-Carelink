@@ -41,7 +41,9 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         try:
             await client.close()
         except Exception:
-            _LOGGER.warning("Failed to close Carelink client during validation")
+            _LOGGER.warning(
+                "Failed to close Carelink client during validation", exc_info=True
+            )
 
     nightscout_url = data.setdefault("nightscout_url", None)
     nightscout_api = data.setdefault("nightscout_api", None)
@@ -69,7 +71,10 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             try:
                 await uploader.close()
             except Exception:
-                _LOGGER.warning("Failed to close Nightscout uploader during validation")
+                _LOGGER.warning(
+                    "Failed to close Nightscout uploader during validation",
+                    exc_info=True,
+                )
 
     return {"title": "Carelink"}
 

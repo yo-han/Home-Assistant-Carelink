@@ -309,7 +309,7 @@ class CarelinkClient:
             )
             config["token_url"] = token_url
         except Exception as e:
-            printdbg(e)
+            _LOGGER.debug("Carelink API: %s", e, exc_info=True)
         return config
 
     # Periodic data from CareLink Cloud
@@ -394,7 +394,11 @@ class CarelinkClient:
                         else:
                             printdbg("No patient found.")
             except Exception as error:
-                printdbg(f"__execute_init_procedure() failed: exception {error}")
+                _LOGGER.debug(
+                    "Carelink API: __execute_init_procedure() failed: exception %s",
+                    error,
+                    exc_info=True,
+                )
                 if self.__last_response_code in AUTH_ERROR_CODES:
                     try:
                         if await self.__refresh_token(
@@ -408,7 +412,7 @@ class CarelinkClient:
                                     self.__token_data, self.__auth_file_path
                                 )
                     except Exception as e:
-                        printdbg(e)
+                        _LOGGER.debug("Carelink API: %s", e, exc_info=True)
                     return
             self.__initialized = True
         return
