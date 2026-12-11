@@ -1,4 +1,5 @@
 """Carelink Authentication Module for Home Assistant Add-on."""
+
 import base64
 import hashlib
 import json
@@ -20,7 +21,9 @@ from selenium.webdriver.firefox.service import Service
 logger = logging.getLogger(__name__)
 
 # Configuration
-DISCOVERY_URL = "https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6"
+DISCOVERY_URL = (
+    "https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6"
+)
 RSA_KEYSIZE = 2048
 
 
@@ -90,11 +93,15 @@ class CarelinkAuth:
                 api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
             else:
                 # Fallback: construct from authorization endpoint
-                auth_endpoint = sso_config.get("system_endpoints", {}).get("authorization_endpoint_path", "")
+                auth_endpoint = sso_config.get("system_endpoints", {}).get(
+                    "authorization_endpoint_path", ""
+                )
                 if auth_endpoint.startswith("http"):
                     api_base_url = auth_endpoint.rsplit("/", 1)[0]
                 else:
-                    raise Exception(f"Cannot determine API base URL from SSO config: {list(sso_config.keys())}")
+                    raise Exception(
+                        f"Cannot determine API base URL from SSO config: {list(sso_config.keys())}"
+                    )
         else:
             api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
 
@@ -149,7 +156,9 @@ class CarelinkAuth:
                                     if code_match:
                                         code = code_match.group(1)
                                         state = None
-                                        state_match = re.search(r"state=([^&]+)", location)
+                                        state_match = re.search(
+                                            r"state=([^&]+)", location
+                                        )
                                         if state_match:
                                             state = state_match.group(1)
                                         logger.info("Got authorization code")
@@ -174,12 +183,18 @@ class CarelinkAuth:
             "audience": sso_config["client"]["audience"],
         }
 
-        authorize_url = api_base_url + sso_config["system_endpoints"]["authorization_endpoint_path"]
+        authorize_url = (
+            api_base_url + sso_config["system_endpoints"]["authorization_endpoint_path"]
+        )
         captcha_url = f"{authorize_url}?{'&'.join(f'{key}={value}' for key, value in auth_params.items())}"
 
-        captcha_code, _ = self._do_captcha(captcha_url, sso_config["client"]["redirect_uri"])
+        captcha_code, _ = self._do_captcha(
+            captcha_url, sso_config["client"]["redirect_uri"]
+        )
 
-        token_req_url = api_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
+        token_req_url = (
+            api_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
+        )
         token_req_data = {
             "grant_type": "authorization_code",
             "client_id": sso_config["client"]["client_id"],
@@ -210,17 +225,32 @@ class CarelinkAuth:
             "nonce": str(uuid.UUID(bytes=secrets.token_bytes(16))),
         }
         headers = {
-            "device-id": base64.b64encode(hashlib.sha256(os.urandom(40)).hexdigest().encode()).decode()
+            "device-id": base64.b64encode(
+                hashlib.sha256(os.urandom(40)).hexdigest().encode()
+            ).decode()
         }
 
-        client_init_url = api_base_url + sso_config["mag"]["system_endpoints"]["client_credential_init_endpoint_path"]
-        client_init_resp = requests.post(client_init_url, data=data, headers=headers).json()
+        client_init_url = (
+            api_base_url
+            + sso_config["mag"]["system_endpoints"][
+                "client_credential_init_endpoint_path"
+            ]
+        )
+        client_init_resp = requests.post(
+            client_init_url, data=data, headers=headers
+        ).json()
 
         # Step 2: Prepare authorization
         client_code_verifier = base64.urlsafe_b64encode(os.urandom(40)).decode("utf-8")
         client_code_verifier = re.sub("[^a-zA-Z0-9]+", "", client_code_verifier)
-        client_code_challenge = hashlib.sha256(client_code_verifier.encode("utf-8")).digest()
-        client_code_challenge = base64.urlsafe_b64encode(client_code_challenge).decode("utf-8").replace("=", "")
+        client_code_challenge = hashlib.sha256(
+            client_code_verifier.encode("utf-8")
+        ).digest()
+        client_code_challenge = (
+            base64.urlsafe_b64encode(client_code_challenge)
+            .decode("utf-8")
+            .replace("=", "")
+        )
 
         client_state = self._random_b64_str(22)
         auth_params = {
@@ -228,51 +258,76 @@ class CarelinkAuth:
             "response_type": "code",
             "display": "social_login",
             "scope": sso_config["oauth"]["client"]["client_ids"][0]["scope"],
-            "redirect_uri": sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"],
+            "redirect_uri": sso_config["oauth"]["client"]["client_ids"][0][
+                "redirect_uri"
+            ],
             "code_challenge": client_code_challenge,
             "code_challenge_method": "S256",
             "state": client_state,
         }
 
-        authorize_url = api_base_url + sso_config["oauth"]["system_endpoints"]["authorization_endpoint_path"]
+        authorize_url = (
+            api_base_url
+            + sso_config["oauth"]["system_endpoints"]["authorization_endpoint_path"]
+        )
         providers = requests.get(authorize_url, params=auth_params).json()
         captcha_url = providers["providers"][0]["provider"]["auth_url"]
 
         # Step 3: OAuth login
-        captcha_code, _ = self._do_captcha(captcha_url, sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"])
+        captcha_code, _ = self._do_captcha(
+            captcha_url, sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"]
+        )
 
         # Step 4: Device registration
         register_device_id = hashlib.sha256(os.urandom(40)).hexdigest()
-        client_auth_str = f"{client_init_resp['client_id']}:{client_init_resp['client_secret']}"
+        client_auth_str = (
+            f"{client_init_resp['client_id']}:{client_init_resp['client_secret']}"
+        )
 
         android_model = random.choice(["SM-G973F", "SM-G988U1", "SM-G981W", "SM-G9600"])
         android_model_safe = re.sub(r"[^a-zA-Z0-9]", "", android_model)
 
         keypair = OpenSSL.crypto.PKey()
         keypair.generate_key(OpenSSL.crypto.TYPE_RSA, RSA_KEYSIZE)
-        csr = self._create_csr(keypair, "socialLogin", register_device_id, android_model_safe,
-                               sso_config["oauth"]["client"]["organization"])
+        csr = self._create_csr(
+            keypair,
+            "socialLogin",
+            register_device_id,
+            android_model_safe,
+            sso_config["oauth"]["client"]["organization"],
+        )
 
         reg_headers = {
             "device-name": base64.b64encode(android_model.encode()).decode(),
             "authorization": f"Bearer {captcha_code}",
             "cert-format": "pem",
-            "client-authorization": "Basic " + base64.b64encode(client_auth_str.encode()).decode(),
+            "client-authorization": "Basic "
+            + base64.b64encode(client_auth_str.encode()).decode(),
             "create-session": "true",
             "code-verifier": client_code_verifier,
             "device-id": base64.b64encode(register_device_id.encode()).decode(),
-            "redirect-uri": sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"],
+            "redirect-uri": sso_config["oauth"]["client"]["client_ids"][0][
+                "redirect_uri"
+            ],
         }
 
         csr = self._reformat_csr(csr)
-        reg_url = api_base_url + sso_config["mag"]["system_endpoints"]["device_register_endpoint_path"]
+        reg_url = (
+            api_base_url
+            + sso_config["mag"]["system_endpoints"]["device_register_endpoint_path"]
+        )
         reg_resp = requests.post(reg_url, headers=reg_headers, data=csr)
 
         if reg_resp.status_code != 200:
-            raise Exception(f"Could not register: {reg_resp.json().get('error_description', reg_resp.text)}")
+            raise Exception(
+                f"Could not register: {reg_resp.json().get('error_description', reg_resp.text)}"
+            )
 
         # Step 5: Get token
-        token_req_url = api_base_url + sso_config["oauth"]["system_endpoints"]["token_endpoint_path"]
+        token_req_url = (
+            api_base_url
+            + sso_config["oauth"]["system_endpoints"]["token_endpoint_path"]
+        )
         token_req_data = {
             "assertion": reg_resp.headers["id-token"],
             "client_id": client_init_resp["client_id"],
@@ -284,7 +339,7 @@ class CarelinkAuth:
         token_resp = requests.post(
             token_req_url,
             headers={"mag-identifier": reg_resp.headers["mag-identifier"]},
-            data=token_req_data
+            data=token_req_data,
         )
 
         if token_resp.status_code != 200:
@@ -323,7 +378,10 @@ class CarelinkAuth:
 
     def _random_b64_str(self, length):
         """Generate a random base64 string."""
-        random_chars = "".join(random.choice(string.ascii_letters + string.digits) for _ in range(length + 10))
+        random_chars = "".join(
+            random.choice(string.ascii_letters + string.digits)
+            for _ in range(length + 10)
+        )
         base64_string = base64.b64encode(random_chars.encode("utf-8")).decode("utf-8")
         return base64_string[:length]
 

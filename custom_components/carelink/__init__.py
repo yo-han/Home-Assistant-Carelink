@@ -1,4 +1,5 @@
 """Medtronic arelink integration."""
+
 from __future__ import annotations
 
 import logging
@@ -91,9 +92,21 @@ _LOGGER = logging.getLogger(__name__)
 
 # Fields containing personally identifiable information that should be redacted from logs
 PII_FIELDS = {
-    "firstName", "lastName", "username", "patientId", "conduitSerialNumber",
-    "medicalDeviceSerialNumber", "systemId", "email", "phone", "emailAddress",
-    "phoneNumber", "address", "dateOfBirth", "dob", "deviceSerialNumber",
+    "firstName",
+    "lastName",
+    "username",
+    "patientId",
+    "conduitSerialNumber",
+    "medicalDeviceSerialNumber",
+    "systemId",
+    "email",
+    "phone",
+    "emailAddress",
+    "phoneNumber",
+    "address",
+    "dateOfBirth",
+    "dob",
+    "deviceSerialNumber",
 }
 
 
@@ -145,9 +158,7 @@ def _migrate_legacy_logindata(config_path: str, entry_id: str) -> None:
         try:
             shutil.copy(shared_path, new_path)
             _LOGGER.info(
-                "Copied logindata from shared location %s to %s",
-                shared_path,
-                new_path
+                "Copied logindata from shared location %s to %s", shared_path, new_path
             )
             return
         except OSError as error:
@@ -156,7 +167,7 @@ def _migrate_legacy_logindata(config_path: str, entry_id: str) -> None:
                 "Will use fallback location at runtime.",
                 shared_path,
                 new_path,
-                error
+                error,
             )
 
     # Try legacy location (old installations)
@@ -166,7 +177,7 @@ def _migrate_legacy_logindata(config_path: str, entry_id: str) -> None:
             _LOGGER.info(
                 "Migrated logindata from legacy location %s to %s",
                 legacy_path,
-                new_path
+                new_path,
             )
             return
         except OSError as error:
@@ -175,7 +186,7 @@ def _migrate_legacy_logindata(config_path: str, entry_id: str) -> None:
                 "Will use fallback location at runtime.",
                 legacy_path,
                 new_path,
-                error
+                error,
             )
 
 
@@ -197,7 +208,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         config["cl_mag_identifier"],
         config["patientId"],
         config_path=hass.config.path(),
-        entry_id=entry.entry_id
+        entry_id=entry.entry_id,
     )
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {CLIENT: carelink_client}
@@ -207,11 +218,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             config["nightscout_url"],
             config["nightscout_api"],
             config_path=hass.config.path(),
-            entry_id=entry.entry_id
+            entry_id=entry.entry_id,
         )
-        hass.data.setdefault(DOMAIN, {})[entry.entry_id].update({UPLOADER: nightscout_uploader})
+        hass.data.setdefault(DOMAIN, {})[entry.entry_id].update(
+            {UPLOADER: nightscout_uploader}
+        )
 
-    coordinator = CarelinkCoordinator(hass, entry, update_interval=timedelta(seconds=config[SCAN_INTERVAL]))
+    coordinator = CarelinkCoordinator(
+        hass, entry, update_interval=timedelta(seconds=config[SCAN_INTERVAL])
+    )
 
     await coordinator.async_config_entry_first_refresh()
 
@@ -266,8 +281,8 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
         if recent_data is None:
             recent_data = dict()
-        if recent_data and 'patientData' in recent_data:
-            recent_data=recent_data['patientData']
+        if recent_data and "patientData" in recent_data:
+            recent_data = recent_data["patientData"]
 
         _LOGGER.debug("Before Data parsing %s", sanitize_for_logging(recent_data))
         try:
@@ -296,9 +311,13 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         if self.uploader:
             await self.uploader.send_recent_data(recent_data, timezone)
 
-        recent_data["lastConduitDateTime"] = recent_data.setdefault("lastConduitDateTime", "")
+        recent_data["lastConduitDateTime"] = recent_data.setdefault(
+            "lastConduitDateTime", ""
+        )
         recent_data["activeInsulin"] = recent_data.setdefault("activeInsulin", {})
-        recent_data["therapyAlgorithmState"] = recent_data.setdefault("therapyAlgorithmState", {})
+        recent_data["therapyAlgorithmState"] = recent_data.setdefault(
+            "therapyAlgorithmState", {}
+        )
         recent_data["lastAlarm"] = recent_data.setdefault("lastAlarm", {})
         recent_data["markers"] = recent_data.setdefault("markers", [])
         recent_data["sgs"] = recent_data.setdefault("sgs", [])
@@ -306,7 +325,9 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         # Last Update fetch
 
         if recent_data["lastConduitDateTime"]:
-            date_time_local = convert_date_to_isodate(recent_data["lastConduitDateTime"])
+            date_time_local = convert_date_to_isodate(
+                recent_data["lastConduitDateTime"]
+            )
             data[SENSOR_KEY_UPDATE_TIMESTAMP] = date_time_local.replace(tzinfo=timezone)
 
         # Last Glucose level sensors
@@ -320,7 +341,9 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             data[SENSOR_KEY_LASTSG_MMOL] = float(round(current_sg["sg"] * 0.0555, 2))
             data[SENSOR_KEY_LASTSG_MGDL] = current_sg["sg"]
             if prev_sg:
-                data[SENSOR_KEY_SG_DELTA] = (float(current_sg["sg"]) - float(prev_sg["sg"]))
+                data[SENSOR_KEY_SG_DELTA] = float(current_sg["sg"]) - float(
+                    prev_sg["sg"]
+                )
 
         # Sensors
 
@@ -361,14 +384,14 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                 # Active insulin sensor
                 active_insulin = recent_data["activeInsulin"]
 
-                amount = recent_data["activeInsulin"].setdefault(
-                    "amount", UNAVAILABLE
-                )
+                amount = recent_data["activeInsulin"].setdefault("amount", UNAVAILABLE)
                 if amount is not None and float(amount) >= 0:
                     data[SENSOR_KEY_ACTIVE_INSULIN] = round(float(amount), 2)
 
                     if "datetime" in active_insulin:
-                        date_time_local = convert_date_to_isodate(active_insulin["datetime"])
+                        date_time_local = convert_date_to_isodate(
+                            active_insulin["datetime"]
+                        )
 
                         data[SENSOR_KEY_ACTIVE_INSULIN_ATTRS] = {
                             "last_update": date_time_local.replace(tzinfo=timezone)
@@ -383,12 +406,14 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
             date_time_local = convert_date_to_isodate(last_alarm["dateTime"])
 
-            last_alarm["dateTime"]=date_time_local
+            last_alarm["dateTime"] = date_time_local
             # Handle both numeric and string faultId values (Simplera sensor uses strings like 'alert.sg.threshold.low')
             fault_id = last_alarm.get("faultId")
             if fault_id is not None:
                 try:
-                    last_alarm["messageId"] = CARELINK_CODE_MAP.get(int(fault_id), "UNKNOWN")
+                    last_alarm["messageId"] = CARELINK_CODE_MAP.get(
+                        int(fault_id), "UNKNOWN"
+                    )
                 except (ValueError, TypeError):
                     # String faultId (e.g. 'alert.sg.threshold.low') - use as-is since it's already descriptive
                     last_alarm["messageId"] = str(fault_id)
@@ -397,10 +422,14 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
             data[SENSOR_KEY_LAST_ALARM] = date_time_local.replace(tzinfo=timezone)
             data[SENSOR_KEY_LAST_ALARM_ATTRS] = last_alarm
-            active_notification = get_active_notification(last_alarm, recent_data["notificationHistory"])
+            active_notification = get_active_notification(
+                last_alarm, recent_data["notificationHistory"]
+            )
 
             if active_notification:
-                data[SENSOR_KEY_ACTIVE_NOTIFICATION] = date_time_local.replace(tzinfo=timezone)
+                data[SENSOR_KEY_ACTIVE_NOTIFICATION] = date_time_local.replace(
+                    tzinfo=timezone
+                )
                 data[SENSOR_KEY_ACTIVE_NOTIFICATION_ATTRS] = last_alarm
             else:
                 data[SENSOR_KEY_ACTIVE_NOTIFICATION] = UNAVAILABLE
@@ -415,17 +444,15 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             recent_data["therapyAlgorithmState"] is not None
             and "autoModeShieldState" in recent_data["therapyAlgorithmState"]
         ):
-            data[SENSOR_KEY_ACTIVE_BASAL_PATTERN] = recent_data["therapyAlgorithmState"].setdefault(
-                "autoModeShieldState", UNAVAILABLE
-            )
+            data[SENSOR_KEY_ACTIVE_BASAL_PATTERN] = recent_data[
+                "therapyAlgorithmState"
+            ].setdefault("autoModeShieldState", UNAVAILABLE)
         else:
             data[SENSOR_KEY_ACTIVE_BASAL_PATTERN] = UNAVAILABLE
 
         average_sg_raw = recent_data.setdefault("averageSG", UNAVAILABLE)
         if average_sg_raw is not None:
-            data[SENSOR_KEY_AVG_GLUCOSE_MMOL] = float(
-                round(average_sg_raw * 0.0555, 2)
-            )
+            data[SENSOR_KEY_AVG_GLUCOSE_MMOL] = float(round(average_sg_raw * 0.0555, 2))
             data[SENSOR_KEY_AVG_GLUCOSE_MGDL] = average_sg_raw
         else:
             data[SENSOR_KEY_AVG_GLUCOSE_MMOL] = UNAVAILABLE
@@ -475,9 +502,9 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             data[SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER] = last_autobasal_marker[
                 "DATETIME"
             ].replace(tzinfo=timezone)
-            data[
-                SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER_ATTRS
-            ] = last_autobasal_marker["ATTRS"]
+            data[SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER_ATTRS] = (
+                last_autobasal_marker["ATTRS"]
+            )
         else:
             data[SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER] = UNAVAILABLE
 
@@ -486,12 +513,12 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         )
 
         if last_auto_mode_status_marker is not None:
-            data[
-                SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER
-            ] = last_auto_mode_status_marker["DATETIME"].replace(tzinfo=timezone)
-            data[
-                SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER_ATTRS
-            ] = last_auto_mode_status_marker["ATTRS"]
+            data[SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER] = (
+                last_auto_mode_status_marker["DATETIME"].replace(tzinfo=timezone)
+            )
+            data[SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER_ATTRS] = (
+                last_auto_mode_status_marker["ATTRS"]
+            )
         else:
             data[SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER] = UNAVAILABLE
 
@@ -500,12 +527,12 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         )
 
         if last_low_glucose_marker is not None:
-            data[
-                SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER
-            ] = last_low_glucose_marker["DATETIME"].replace(tzinfo=timezone)
-            data[
-                SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER_ATTRS
-            ] = last_low_glucose_marker["ATTRS"]
+            data[SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER] = (
+                last_low_glucose_marker["DATETIME"].replace(tzinfo=timezone)
+            )
+            data[SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER_ATTRS] = (
+                last_low_glucose_marker["ATTRS"]
+            )
         else:
             data[SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER] = UNAVAILABLE
 
@@ -546,7 +573,6 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         # Add device info when available
 
         if "medicalDeviceInformation" in recent_data:
-
             data[SENSOR_KEY_MEDICAL_DEVICE_MANUFACTURER] = recent_data[
                 "medicalDeviceInformation"
             ].setdefault("manufacturer", UNAVAILABLE)
@@ -570,11 +596,16 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
         return data
 
+
 def get_sg(sgs: list, pos: int) -> dict:
     """Retrieve previous sg from list"""
 
     try:
-        array = [sg for sg in sgs if "sensorState" in sg.keys() and sg["sensorState"] == "NO_ERROR_MESSAGE"]
+        array = [
+            sg
+            for sg in sgs
+            if "sensorState" in sg.keys() and sg["sensorState"] == "NO_ERROR_MESSAGE"
+        ]
         sorted_array = sorted(
             array,
             key=lambda x: convert_date_to_isodate(x["timestamp"]),
@@ -592,6 +623,7 @@ def get_sg(sgs: list, pos: int) -> dict:
         )
         return None
 
+
 def get_active_notification(last_alarm: list, notifications: list) -> dict:
     """Retrieve active notification from notifications list"""
     try:
@@ -608,9 +640,11 @@ def get_active_notification(last_alarm: list, notifications: list) -> dict:
             return last_alarm
     except Exception as error:
         _LOGGER.error(
-            "Check if your Carelink data contains an active notification, it seems to be missing.", error
+            "Check if your Carelink data contains an active notification, it seems to be missing.",
+            error,
         )
         return last_alarm
+
 
 def get_last_marker(marker_type: str, markers: list) -> dict:
     """Retrieve last marker from type in 24h marker list"""

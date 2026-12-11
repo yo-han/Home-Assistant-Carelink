@@ -31,12 +31,14 @@ from selenium.common.exceptions import NoSuchElementException
 
 # Configuration
 REQUEST_TIMEOUT = 30  # seconds
-LOGIN_TIMEOUT = 600   # 10 minutes max wait for user to complete login
+LOGIN_TIMEOUT = 600  # 10 minutes max wait for user to complete login
 
 
 def random_b64_str(length):
-    random_chars = ''.join(random.choice(string.ascii_letters + string.digits) for _ in range(length + 10))
-    base64_string = base64.b64encode(random_chars.encode('utf-8')).decode('utf-8')
+    random_chars = "".join(
+        random.choice(string.ascii_letters + string.digits) for _ in range(length + 10)
+    )
+    base64_string = base64.b64encode(random_chars.encode("utf-8")).decode("utf-8")
     return base64_string[:length]
 
 
@@ -45,7 +47,7 @@ def random_uuid():
 
 
 def random_android_model():
-    models = ['SM-G973F', "SM-G988U1", "SM-G981W", "SM-G9600"]
+    models = ["SM-G973F", "SM-G988U1", "SM-G981W", "SM-G9600"]
     random.shuffle(models)
     return models[0]
 
@@ -61,7 +63,7 @@ def create_csr(keypair, cn, ou, dc, o):
     req.get_subject().DC = dc
     req.get_subject().O = o
     req.set_pubkey(keypair)
-    req.sign(keypair, 'sha256')
+    req.sign(keypair, "sha256")
     csr = OpenSSL.crypto.dump_certificate_request(OpenSSL.crypto.FILETYPE_PEM, req)
     return csr
 
@@ -78,8 +80,8 @@ def reformat_csr(csr):
 
 def do_captcha(url, redirect_url):
     # Check for pre-filled credentials
-    username = os.environ.get('CARELINK_USERNAME', '')
-    password = os.environ.get('CARELINK_PASSWORD', '')
+    username = os.environ.get("CARELINK_USERNAME", "")
+    password = os.environ.get("CARELINK_PASSWORD", "")
     has_credentials = bool(username and password)
 
     print("\n" + "=" * 50)
@@ -105,19 +107,14 @@ def do_captcha(url, redirect_url):
 
     # Configure geckodriver service
     service = Service(
-        executable_path="/usr/local/bin/geckodriver",
-        log_output="/dev/null"
+        executable_path="/usr/local/bin/geckodriver", log_output="/dev/null"
     )
 
     # Use seleniumwire options
-    seleniumwire_options = {
-        'disable_encoding': True
-    }
+    seleniumwire_options = {"disable_encoding": True}
 
     driver = webdriver.Firefox(
-        service=service,
-        options=options,
-        seleniumwire_options=seleniumwire_options
+        service=service, options=options, seleniumwire_options=seleniumwire_options
     )
 
     # Maximize window for better visibility in noVNC
@@ -131,9 +128,15 @@ def do_captcha(url, redirect_url):
             username_filled = False
             password_filled = False
 
-            for selector in ['#username', '#email', 'input[name="username"]',
-                           'input[name="email"]', 'input[type="email"]',
-                           'input[name="loginfmt"]', '#loginfmt']:
+            for selector in [
+                "#username",
+                "#email",
+                'input[name="username"]',
+                'input[name="email"]',
+                'input[type="email"]',
+                'input[name="loginfmt"]',
+                "#loginfmt",
+            ]:
                 try:
                     elem = driver.find_element("css selector", selector)
                     elem.clear()
@@ -146,8 +149,12 @@ def do_captcha(url, redirect_url):
 
             sleep(0.5)
 
-            for selector in ['#password', 'input[name="password"]',
-                           'input[type="password"]', '#passwd']:
+            for selector in [
+                "#password",
+                'input[name="password"]',
+                'input[type="password"]',
+                "#passwd",
+            ]:
                 try:
                     elem = driver.find_element("css selector", selector)
                     elem.clear()
@@ -172,7 +179,9 @@ def do_captcha(url, redirect_url):
         # Check timeout
         if time.time() - start_time > LOGIN_TIMEOUT:
             driver.quit()
-            raise Exception(f"Login timeout - no successful login within {LOGIN_TIMEOUT // 60} minutes")
+            raise Exception(
+                f"Login timeout - no successful login within {LOGIN_TIMEOUT // 60} minutes"
+            )
 
         for request in driver.requests:
             if request.response:
@@ -195,20 +204,22 @@ def do_captcha(url, redirect_url):
 
 
 def resolve_endpoint_config(discovery_url, is_us_region=False):
-    print(f"Discovering endpoint configuration (Region: {'US' if is_us_region else 'EU'})...")
+    print(
+        f"Discovering endpoint configuration (Region: {'US' if is_us_region else 'EU'})..."
+    )
     response = requests.get(discovery_url, timeout=REQUEST_TIMEOUT)
     discover_resp = json.loads(response.text)
     sso_url = None
     is_auth0 = False
 
     for c in discover_resp["CP"]:
-        if c['region'].lower() == "us" and is_us_region:
-            key = c['UseSSOConfiguration']
+        if c["region"].lower() == "us" and is_us_region:
+            key = c["UseSSOConfiguration"]
             sso_url = c[key]
             if "Auth0" in key:
                 is_auth0 = True
-        elif c['region'].lower() == "eu" and not is_us_region:
-            key = c['UseSSOConfiguration']
+        elif c["region"].lower() == "eu" and not is_us_region:
+            key = c["UseSSOConfiguration"]
             sso_url = c[key]
             if "Auth0" in key:
                 is_auth0 = True
@@ -219,7 +230,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
     sso_response = requests.get(sso_url, timeout=REQUEST_TIMEOUT)
     sso_config = json.loads(sso_response.text)
     api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
-    if api_base_url.endswith('/'):
+    if api_base_url.endswith("/"):
         api_base_url = api_base_url[:-1]
 
     print(f"Found endpoint: {api_base_url}")
@@ -229,7 +240,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
 
 
 def write_datafile(obj, filename):
-    with open(filename, 'w') as f:
+    with open(filename, "w") as f:
         json.dump(obj, f, indent=4)
     print(f"\nToken data saved to: {filename}")
 
@@ -240,51 +251,64 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
     # Step 1: Initialize client
     print("\nStep 1/4: Initializing client...")
     data = {
-        'client_id': sso_config['oauth']['client']['client_ids'][0]['client_id'],
-        "nonce": random_uuid()
+        "client_id": sso_config["oauth"]["client"]["client_ids"][0]["client_id"],
+        "nonce": random_uuid(),
     }
-    headers = {
-        'device-id': base64.b64encode(random_device_id().encode()).decode()
-    }
-    client_init_url = api_base_url + sso_config["mag"]["system_endpoints"]["client_credential_init_endpoint_path"]
-    client_init_req = requests.post(client_init_url, data=data, headers=headers, timeout=REQUEST_TIMEOUT)
+    headers = {"device-id": base64.b64encode(random_device_id().encode()).decode()}
+    client_init_url = (
+        api_base_url
+        + sso_config["mag"]["system_endpoints"]["client_credential_init_endpoint_path"]
+    )
+    client_init_req = requests.post(
+        client_init_url, data=data, headers=headers, timeout=REQUEST_TIMEOUT
+    )
     client_init_response = json.loads(client_init_req.text)
 
     # Step 2: Prepare authorization
     print("Step 2/4: Preparing authorization...")
-    client_code_verifier = base64.urlsafe_b64encode(os.urandom(40)).decode('utf-8')
-    client_code_verifier = re.sub('[^a-zA-Z0-9]+', '', client_code_verifier)
-    client_code_challange = hashlib.sha256(client_code_verifier.encode('utf-8')).digest()
-    client_code_challange = base64.urlsafe_b64encode(client_code_challange).decode('utf-8')
-    client_code_challange = client_code_challange.replace('=', '')
+    client_code_verifier = base64.urlsafe_b64encode(os.urandom(40)).decode("utf-8")
+    client_code_verifier = re.sub("[^a-zA-Z0-9]+", "", client_code_verifier)
+    client_code_challange = hashlib.sha256(
+        client_code_verifier.encode("utf-8")
+    ).digest()
+    client_code_challange = base64.urlsafe_b64encode(client_code_challange).decode(
+        "utf-8"
+    )
+    client_code_challange = client_code_challange.replace("=", "")
 
     client_state = random_b64_str(22)
     auth_params = {
-        'client_id': client_init_response["client_id"],
-        'response_type': 'code',
-        'display': 'social_login',
-        'scope': sso_config["oauth"]["client"]["client_ids"][0]['scope'],
-        'redirect_uri': sso_config["oauth"]["client"]["client_ids"][0]['redirect_uri'],
-        'code_challenge': client_code_challange,
-        'code_challenge_method': 'S256',
-        'state': client_state
+        "client_id": client_init_response["client_id"],
+        "response_type": "code",
+        "display": "social_login",
+        "scope": sso_config["oauth"]["client"]["client_ids"][0]["scope"],
+        "redirect_uri": sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"],
+        "code_challenge": client_code_challange,
+        "code_challenge_method": "S256",
+        "state": client_state,
     }
-    authorize_url = api_base_url + sso_config["oauth"]["system_endpoints"]["authorization_endpoint_path"]
-    auth_response = requests.get(authorize_url, params=auth_params, timeout=REQUEST_TIMEOUT)
+    authorize_url = (
+        api_base_url
+        + sso_config["oauth"]["system_endpoints"]["authorization_endpoint_path"]
+    )
+    auth_response = requests.get(
+        authorize_url, params=auth_params, timeout=REQUEST_TIMEOUT
+    )
     providers = json.loads(auth_response.text)
     captcha_url = providers["providers"][0]["provider"]["auth_url"]
 
     # Step 3: Browser login
     print("Step 3/4: Browser login required...")
     captcha_code, captcha_sso_state = do_captcha(
-        captcha_url,
-        sso_config["oauth"]["client"]["client_ids"][0]['redirect_uri']
+        captcha_url, sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"]
     )
 
     # Step 4: Device registration
     print("Step 4/4: Registering device and obtaining tokens...")
     register_device_id = random_device_id()
-    client_auth_str = f"{client_init_response['client_id']}:{client_init_response['client_secret']}"
+    client_auth_str = (
+        f"{client_init_response['client_id']}:{client_init_response['client_secret']}"
+    )
 
     android_model = random_android_model()
     android_model_safe = re.sub(r"[^a-zA-Z0-9]", "", android_model)
@@ -295,41 +319,49 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
         "socialLogin",
         register_device_id,
         android_model_safe,
-        sso_config["oauth"]["client"]["organization"]
+        sso_config["oauth"]["client"]["organization"],
     )
 
     reg_headers = {
-        'device-name': base64.b64encode(android_model.encode()).decode(),
-        'authorization': f"Bearer {captcha_code}",
-        'cert-format': 'pem',
-        'client-authorization': "Basic " + base64.b64encode(client_auth_str.encode()).decode(),
-        'create-session': 'true',
-        'code-verifier': client_code_verifier,
-        'device-id': base64.b64encode(register_device_id.encode()).decode(),
-        "redirect-uri": sso_config["oauth"]["client"]["client_ids"][0]['redirect_uri']
+        "device-name": base64.b64encode(android_model.encode()).decode(),
+        "authorization": f"Bearer {captcha_code}",
+        "cert-format": "pem",
+        "client-authorization": "Basic "
+        + base64.b64encode(client_auth_str.encode()).decode(),
+        "create-session": "true",
+        "code-verifier": client_code_verifier,
+        "device-id": base64.b64encode(register_device_id.encode()).decode(),
+        "redirect-uri": sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"],
     }
     csr = reformat_csr(csr)
-    reg_url = api_base_url + sso_config["mag"]["system_endpoints"]["device_register_endpoint_path"]
-    reg_req = requests.post(reg_url, headers=reg_headers, data=csr, timeout=REQUEST_TIMEOUT)
+    reg_url = (
+        api_base_url
+        + sso_config["mag"]["system_endpoints"]["device_register_endpoint_path"]
+    )
+    reg_req = requests.post(
+        reg_url, headers=reg_headers, data=csr, timeout=REQUEST_TIMEOUT
+    )
 
     if reg_req.status_code != 200:
         error_desc = json.loads(reg_req.text).get("error_description", "Unknown error")
-        raise Exception(f'Could not register device: {error_desc}')
+        raise Exception(f"Could not register device: {error_desc}")
 
     # Get token
-    token_req_url = api_base_url + sso_config["oauth"]["system_endpoints"]["token_endpoint_path"]
+    token_req_url = (
+        api_base_url + sso_config["oauth"]["system_endpoints"]["token_endpoint_path"]
+    )
     token_req_data = {
         "assertion": reg_req.headers["id-token"],
-        "client_id": client_init_response['client_id'],
-        "client_secret": client_init_response['client_secret'],
-        'scope': sso_config["oauth"]["client"]["client_ids"][0]['scope'],
-        "grant_type": reg_req.headers["id-token-type"]
+        "client_id": client_init_response["client_id"],
+        "client_secret": client_init_response["client_secret"],
+        "scope": sso_config["oauth"]["client"]["client_ids"][0]["scope"],
+        "grant_type": reg_req.headers["id-token-type"],
     }
     token_req = requests.post(
         token_req_url,
         headers={"mag-identifier": reg_req.headers["mag-identifier"]},
         data=token_req_data,
-        timeout=REQUEST_TIMEOUT
+        timeout=REQUEST_TIMEOUT,
     )
 
     if token_req.status_code != 200:
@@ -351,19 +383,20 @@ def do_login_auth0(endpoint_config, logindata_file):
 
     print("\nStep 1/2: Preparing authorization...")
     auth_params = {
-        'client_id': sso_config['client']['client_id'],
-        'response_type': 'code',
-        'scope': sso_config["client"]["scope"],
-        'redirect_uri': sso_config["client"]['redirect_uri'],
-        'audience': sso_config["client"]["audience"]
+        "client_id": sso_config["client"]["client_id"],
+        "response_type": "code",
+        "scope": sso_config["client"]["scope"],
+        "redirect_uri": sso_config["client"]["redirect_uri"],
+        "audience": sso_config["client"]["audience"],
     }
-    authorize_url = api_base_url + sso_config["system_endpoints"]["authorization_endpoint_path"]
+    authorize_url = (
+        api_base_url + sso_config["system_endpoints"]["authorization_endpoint_path"]
+    )
     captcha_url = f"{authorize_url}?{'&'.join(f'{key}={value}' for key, value in auth_params.items())}"
 
     print("Step 2/2: Browser login required...")
     captcha_code, captcha_sso_state = do_captcha(
-        captcha_url,
-        sso_config["client"]["redirect_uri"]
+        captcha_url, sso_config["client"]["redirect_uri"]
     )
 
     print("\nExchanging code for tokens...")
@@ -374,7 +407,9 @@ def do_login_auth0(endpoint_config, logindata_file):
         "code": captcha_code,
         "redirect_uri": sso_config["client"]["redirect_uri"],
     }
-    token_req = requests.post(token_req_url, data=token_req_data, timeout=REQUEST_TIMEOUT)
+    token_req = requests.post(
+        token_req_url, data=token_req_data, timeout=REQUEST_TIMEOUT
+    )
 
     if token_req.status_code != 200:
         print(f"Error response: {token_req.text}")
@@ -406,7 +441,9 @@ def read_data_file(file):
             required_fields = ["access_token", "refresh_token", "client_id"]
             for field in required_fields:
                 if field not in token_data:
-                    print(f"Warning: Field '{field}' is missing from existing data file")
+                    print(
+                        f"Warning: Field '{field}' is missing from existing data file"
+                    )
                     return None
             return token_data
         except json.JSONDecodeError:
@@ -418,13 +455,16 @@ def read_data_file(file):
 def main():
     # Configuration
     default_logindata_file = "logindata.json"
-    discovery_url = 'https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6'
+    discovery_url = (
+        "https://clcloud.minimed.eu/connect/carepartner/v13/discover/android/3.6"
+    )
     rsa_keysize = 2048
 
     # Parse command line / environment
-    parser = argparse.ArgumentParser(description='Carelink Token Tool')
-    parser.add_argument('--us', help='Use US region (default: EU)',
-                        default=False, action='store_true')
+    parser = argparse.ArgumentParser(description="Carelink Token Tool")
+    parser.add_argument(
+        "--us", help="Use US region (default: EU)", default=False, action="store_true"
+    )
     parser.add_argument(
         "--output",
         help="Output path for logindata.json (env: CARELINK_OUTPUT_FILE)",
@@ -433,8 +473,8 @@ def main():
     args = parser.parse_args()
 
     # Also check environment variable (support multiple formats)
-    region_env = os.environ.get('CARELINK_REGION', '').lower().strip()
-    is_us_region = args.us or region_env in ('--us', 'us', 'true', '1')
+    region_env = os.environ.get("CARELINK_REGION", "").lower().strip()
+    is_us_region = args.us or region_env in ("--us", "us", "true", "1")
 
     output_env = os.environ.get("CARELINK_OUTPUT_FILE", "").strip()
     logindata_file = output_env or args.output or default_logindata_file
@@ -456,7 +496,9 @@ def main():
     print("\nStarting login process...")
 
     try:
-        endpoint_config = resolve_endpoint_config(discovery_url, is_us_region=is_us_region)
+        endpoint_config = resolve_endpoint_config(
+            discovery_url, is_us_region=is_us_region
+        )
         token_data = do_login(endpoint_config, logindata_file, rsa_keysize)
         print("\n" + "=" * 50)
         print("   LOGIN SUCCESSFUL!")

@@ -1,4 +1,5 @@
 """Config flow for carelink integration."""
+
 from __future__ import annotations
 
 import logging
@@ -31,7 +32,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         data.setdefault("cl_client_secret", None),
         data.setdefault("cl_mag_identifier", None),
         data.setdefault("patientId", None),
-        config_path=hass.config.path()
+        config_path=hass.config.path(),
     )
 
     try:
@@ -61,9 +62,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise CannotConnect
 
-        uploader = NightscoutUploader(
-            nightscout_url, nightscout_api
-        )
+        uploader = NightscoutUploader(nightscout_url, nightscout_api)
         try:
             if not await uploader.reachServer():
                 raise CannotConnect
@@ -81,7 +80,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    def _get_schema(self, defaults: dict[str, Any] | None = None, include_auth: bool = True) -> vol.Schema:
+    def _get_schema(
+        self, defaults: dict[str, Any] | None = None, include_auth: bool = True
+    ) -> vol.Schema:
         """Generate the schema with optional default values."""
         if defaults is None:
             defaults = {}
@@ -90,21 +91,60 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Only include auth fields if requested (e.g. initial setup)
         if include_auth:
-            schema.update({
-                vol.Optional("cl_token", description={"suggested_value": defaults.get("cl_token", "")}): str,
-                vol.Optional("cl_refresh_token", description={"suggested_value": defaults.get("cl_refresh_token", "")}): str,
-                vol.Optional("cl_client_id", description={"suggested_value": defaults.get("cl_client_id", "")}): str,
-                vol.Optional("cl_client_secret", description={"suggested_value": defaults.get("cl_client_secret", "")}): str,
-                vol.Optional("cl_mag_identifier", description={"suggested_value": defaults.get("cl_mag_identifier", "")}): str,
-                vol.Optional("patientId", description={"suggested_value": defaults.get("patientId", "")}): str,
-            })
+            schema.update(
+                {
+                    vol.Optional(
+                        "cl_token",
+                        description={"suggested_value": defaults.get("cl_token", "")},
+                    ): str,
+                    vol.Optional(
+                        "cl_refresh_token",
+                        description={
+                            "suggested_value": defaults.get("cl_refresh_token", "")
+                        },
+                    ): str,
+                    vol.Optional(
+                        "cl_client_id",
+                        description={
+                            "suggested_value": defaults.get("cl_client_id", "")
+                        },
+                    ): str,
+                    vol.Optional(
+                        "cl_client_secret",
+                        description={
+                            "suggested_value": defaults.get("cl_client_secret", "")
+                        },
+                    ): str,
+                    vol.Optional(
+                        "cl_mag_identifier",
+                        description={
+                            "suggested_value": defaults.get("cl_mag_identifier", "")
+                        },
+                    ): str,
+                    vol.Optional(
+                        "patientId",
+                        description={"suggested_value": defaults.get("patientId", "")},
+                    ): str,
+                }
+            )
 
         # Always include Nightscout and Scan Interval configuration
-        schema.update({
-            vol.Optional("nightscout_url", description={"suggested_value": defaults.get("nightscout_url", "")}): str,
-            vol.Optional("nightscout_api", description={"suggested_value": defaults.get("nightscout_api", "")}): str,
-            vol.Required(SCAN_INTERVAL, description={"suggested_value": defaults.get(SCAN_INTERVAL, 60)}): vol.All(vol.Coerce(int), vol.Range(min=30, max=300))
-        })
+        schema.update(
+            {
+                vol.Optional(
+                    "nightscout_url",
+                    description={"suggested_value": defaults.get("nightscout_url", "")},
+                ): str,
+                vol.Optional(
+                    "nightscout_api",
+                    description={"suggested_value": defaults.get("nightscout_api", "")},
+                ): str,
+                vol.Required(
+                    SCAN_INTERVAL,
+                    description={"suggested_value": defaults.get(SCAN_INTERVAL, 60)},
+                ): vol.All(vol.Coerce(int), vol.Range(min=30, max=300)),
+            }
+        )
 
         return vol.Schema(schema)
 
@@ -131,7 +171,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self._get_schema(user_input, include_auth=True),
-            errors=errors
+            errors=errors,
         )
 
     async def async_step_reconfigure(
@@ -158,9 +198,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
-                return self.async_update_reload_and_abort(
-                    entry, data=full_config
-                )
+                return self.async_update_reload_and_abort(entry, data=full_config)
 
         # Prepare defaults: use user_input if a retry is happening, otherwise use stored entry data
         schema_defaults = user_input if user_input else dict(entry.data)

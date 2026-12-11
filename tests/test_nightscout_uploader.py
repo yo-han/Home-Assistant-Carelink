@@ -1,4 +1,5 @@
 """Tests for the Nightscout uploader."""
+
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -25,8 +26,10 @@ class TestNightscoutUploaderInit:
             nightscout_secret="secret",
         )
         # URL should be lowercased and trailing slash removed
-        assert str(uploader._NightscoutUploader__nightscout_url) == "https://nightscout.example.com"
-
+        assert (
+            str(uploader._NightscoutUploader__nightscout_url)
+            == "https://nightscout.example.com"
+        )
 
     def test_init_secret_hashing(self):
         """Test that secret is hashed with SHA1."""
@@ -200,10 +203,12 @@ class TestNightscoutDataTransformation:
                 "2024-01-15T12:00:00+00:00",
             ),
             (
-                {"activeInsulin": {
-                    "amount": 2.5,
-                    "datetime": "2024-01-15T13:00:00+01:00",
-                }},
+                {
+                    "activeInsulin": {
+                        "amount": 2.5,
+                        "datetime": "2024-01-15T13:00:00+01:00",
+                    }
+                },
                 "2024-01-15T12:00:00+00:00",
             ),
             (
@@ -251,13 +256,15 @@ class TestNightscoutDataTransformation:
         self, mock_nightscout_uploader, mock_recent_data
     ):
         """A previous IOB reading retains its age alongside the latest reservoir."""
-        mock_recent_data.update({
-            "conduitBatteryStatus": "NORMAL",
-            "systemStatusMessage": "NORMAL",
-            "pumpSuspended": False,
-            "lastMedicalDeviceDataUpdateServerTime": 1705320000000,
-            "sgs": [],
-        })
+        mock_recent_data.update(
+            {
+                "conduitBatteryStatus": "NORMAL",
+                "systemStatusMessage": "NORMAL",
+                "pumpSuspended": False,
+                "lastMedicalDeviceDataUpdateServerTime": 1705320000000,
+                "sgs": [],
+            }
+        )
 
         with patch.object(
             mock_nightscout_uploader,
@@ -386,15 +393,18 @@ class TestNightscoutDataTransformation:
         sgs = [{"timestamp": "2024-01-15T12:00:00.000Z", "sg": 100}]
         timezone = ZoneInfo("UTC")
 
-        with patch.object(
-            mock_nightscout_uploader,
-            "_NightscoutUploader__setDeviceStatus",
-            new_callable=AsyncMock,
-        ), patch.object(
-            mock_nightscout_uploader,
-            "_NightscoutUploader__setSGS",
-            new_callable=AsyncMock,
-        ) as set_sgs:
+        with (
+            patch.object(
+                mock_nightscout_uploader,
+                "_NightscoutUploader__setDeviceStatus",
+                new_callable=AsyncMock,
+            ),
+            patch.object(
+                mock_nightscout_uploader,
+                "_NightscoutUploader__setSGS",
+                new_callable=AsyncMock,
+            ) as set_sgs,
+        ):
             await mock_nightscout_uploader._NightscoutUploader__slice_recent_data_for_transmission(
                 {"sgs": sgs, "lastSGTrend": "DOWN"},
                 timezone,
@@ -578,7 +588,9 @@ class TestNightscoutDataTransformation:
         assert trend == "FortyFiveUp"
         assert delta == 5
 
-    def test_ns_trend_boundary_forty_five_down_at_minus_5(self, mock_nightscout_uploader):
+    def test_ns_trend_boundary_forty_five_down_at_minus_5(
+        self, mock_nightscout_uploader
+    ):
         """Test trend at boundary delta=-5 (should be FortyFiveDown, not SingleDown)."""
         present = {"sg": 95}
         past = {"sg": 100}

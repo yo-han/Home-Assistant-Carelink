@@ -1,4 +1,5 @@
 """Carelink Token Generator - Web UI Server."""
+
 import json
 import logging
 import os
@@ -19,9 +20,10 @@ app = Flask(__name__)
 auth_status = {
     "status": "idle",  # idle, running, success, error
     "message": "",
-    "token_file": None
+    "token_file": None,
 }
 auth_thread = None
+
 
 # Read region from options
 def get_region():
@@ -32,6 +34,7 @@ def get_region():
             options = json.load(f)
             return options.get("region", "eu")
     return "eu"
+
 
 # Output path for logindata.json
 def get_output_path():
@@ -65,7 +68,7 @@ def start_auth():
     auth_status = {
         "status": "running",
         "message": "Starting authentication...",
-        "token_file": None
+        "token_file": None,
     }
 
     region = get_region()
@@ -83,20 +86,20 @@ def start_auth():
                 auth_status = {
                     "status": "success",
                     "message": f"Login successful! Token saved to {output_path}",
-                    "token_file": output_path
+                    "token_file": output_path,
                 }
             else:
                 auth_status = {
                     "status": "error",
                     "message": "Login failed. Please try again.",
-                    "token_file": None
+                    "token_file": None,
                 }
         except Exception as e:
             logger.exception("Authentication error")
             auth_status = {
                 "status": "error",
                 "message": "An internal error occurred during authentication. Please try again.",
-                "token_file": None
+                "token_file": None,
             }
 
     auth_thread = threading.Thread(target=run_auth, daemon=True)
@@ -109,11 +112,7 @@ def start_auth():
 def reset():
     """Reset the authentication status."""
     global auth_status
-    auth_status = {
-        "status": "idle",
-        "message": "",
-        "token_file": None
-    }
+    auth_status = {"status": "idle", "message": "", "token_file": None}
     return jsonify({"status": "reset"})
 
 
