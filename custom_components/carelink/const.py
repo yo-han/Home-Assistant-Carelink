@@ -2,16 +2,14 @@
 
 from datetime import timedelta
 
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+)
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntityDescription,
     SensorStateClass,
 )
-
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-)
-
 from homeassistant.helpers.entity import EntityCategory
 
 UNAVAILABLE = None

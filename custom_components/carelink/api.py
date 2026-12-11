@@ -19,13 +19,13 @@ Copyright 2021-2022, Ondrej Wisniewski
 
 import argparse
 import asyncio
-from datetime import datetime, timedelta, timezone
+import base64
 import json
 import logging
 import os
-import base64
-import aiofiles
+from datetime import UTC, datetime, timedelta
 
+import aiofiles
 import httpx
 
 # Version string
@@ -277,7 +277,7 @@ class CarelinkClient:
             # Handle Auth0 vs standard MAG token URL construction
             if is_auth0:
                 # Auth0 config may have issuer at top level or server config
-                if "issuer" in sso_config and sso_config["issuer"]:
+                if sso_config.get("issuer"):
                     sso_base_url = sso_config["issuer"].rstrip("/")
                 elif "server" in sso_config:
                     hostname = sso_config["server"]["hostname"]
@@ -303,8 +303,7 @@ class CarelinkClient:
                 prefix = sso_config["server"]["prefix"]
                 sso_base_url = f"https://{hostname}:{port}/{prefix}"
 
-            if sso_base_url.endswith("/"):
-                sso_base_url = sso_base_url[:-1]
+            sso_base_url = sso_base_url.removesuffix("/")
             token_url = (
                 sso_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
             )
@@ -357,7 +356,7 @@ class CarelinkClient:
             printdbg(f"Malformed access token: {error}")
             return None
         # Save expiration time
-        token_dt = datetime.fromtimestamp(token_validto, tz=timezone.utc)
+        token_dt = datetime.fromtimestamp(token_validto, tz=UTC)
         self.__auth_token_validto = token_dt.strftime("%a %b %d %H:%M:%S UTC %Y")
         return payload_json
 
@@ -469,8 +468,8 @@ class CarelinkClient:
             return False
 
         token_time = datetime.strptime(auth_token_validto, "%a %b %d %H:%M:%S UTC %Y")
-        token_time = token_time.replace(tzinfo=timezone.utc)
-        time_remaining = token_time - datetime.now(tz=timezone.utc)
+        token_time = token_time.replace(tzinfo=UTC)
+        time_remaining = token_time - datetime.now(tz=UTC)
         if time_remaining < timedelta(seconds=AUTH_EXPIRE_DEADLINE_MINUTES * 60):
             printdbg(f"Current token is valid until {self.__auth_token_validto}")
             if await self.__refresh_token(self.__session_config, self.__token_data):
@@ -511,7 +510,7 @@ class CarelinkClient:
                 await f.write(json.dumps(obj, indent=4))
             printdbg("Token file written successfully")
             return True
-        except (OSError, IOError) as error:
+        except OSError as error:
             printdbg(f"ERROR: Failed to write token file {filename}: {error}")
             return False
 

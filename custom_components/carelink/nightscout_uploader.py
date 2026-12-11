@@ -1,11 +1,11 @@
 import argparse
 import asyncio
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
 import math
 import os
+from datetime import UTC, datetime, timedelta
 
 import aiofiles
 import httpx
@@ -153,7 +153,7 @@ class NightscoutUploader:
 
     def _purge_old_fingerprints(self):
         """Remove fingerprints older than DEDUP_RETENTION_HOURS."""
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=DEDUP_RETENTION_HOURS)
+        cutoff = datetime.now(UTC) - timedelta(hours=DEDUP_RETENTION_HOURS)
         self._seen_fingerprints = {
             fp: ts
             for fp, ts in self._seen_fingerprints.items()
@@ -240,11 +240,11 @@ class NightscoutUploader:
         return date, date_string
 
     @staticmethod
-    def __getTimestampFromIso(value, default_tz=timezone.utc):
+    def __getTimestampFromIso(value, default_tz=UTC):
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=default_tz)
-        return dt.astimezone(timezone.utc)
+        return dt.astimezone(UTC)
 
     async def __setDeviceStatus(self, rawdata, tz):
         printdbg("__setDeviceStatus()")
@@ -344,9 +344,7 @@ class NightscoutUploader:
 
                 uploaded += 1
                 if fingerprint:
-                    self._seen_fingerprints[fingerprint] = datetime.now(
-                        timezone.utc
-                    ).isoformat()
+                    self._seen_fingerprints[fingerprint] = datetime.now(UTC).isoformat()
         except httpx.TimeoutException as error:
             printdbg(f"__set_data() failed: request timeout - {error}")
             success = False
@@ -546,7 +544,7 @@ class NightscoutUploader:
         )
         measured_at = (
             self.__parseDeviceStatusTime(
-                rawdata.get("lastMedicalDeviceDataUpdateServerTime"), timezone.utc
+                rawdata.get("lastMedicalDeviceDataUpdateServerTime"), UTC
             )
             or self.__parseDeviceStatusTime(rawdata.get("lastConduitDateTime"), tz)
             or iob_measured_at
@@ -583,7 +581,7 @@ class NightscoutUploader:
     def __parseDeviceStatusTime(self, timestamp, tz):
         try:
             if isinstance(timestamp, (int, float)) and timestamp > 0:
-                return datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+                return datetime.fromtimestamp(timestamp / 1000, tz=UTC)
             if isinstance(timestamp, str) and timestamp:
                 return self.__getTimestampFromIso(timestamp, tz)
         except (ValueError, OverflowError, OSError):

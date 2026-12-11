@@ -15,19 +15,19 @@ import json
 import os
 import random
 import re
-import string
-import uuid
 import secrets
-import time
-from time import sleep
+import string
 import sys
+import time
+import uuid
+from time import sleep
 
-import requests
 import OpenSSL
-from seleniumwire import webdriver
+import requests
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
-from selenium.common.exceptions import NoSuchElementException
+from seleniumwire import webdriver
 
 # Configuration
 REQUEST_TIMEOUT = 30  # seconds
@@ -213,12 +213,12 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
     is_auth0 = False
 
     for c in discover_resp["CP"]:
-        if c["region"].lower() == "us" and is_us_region:
-            key = c["UseSSOConfiguration"]
-            sso_url = c[key]
-            if "Auth0" in key:
-                is_auth0 = True
-        elif c["region"].lower() == "eu" and not is_us_region:
+        if (
+            c["region"].lower() == "us"
+            and is_us_region
+            or c["region"].lower() == "eu"
+            and not is_us_region
+        ):
             key = c["UseSSOConfiguration"]
             sso_url = c[key]
             if "Auth0" in key:
@@ -230,8 +230,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
     sso_response = requests.get(sso_url, timeout=REQUEST_TIMEOUT)
     sso_config = json.loads(sso_response.text)
     api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
-    if api_base_url.endswith("/"):
-        api_base_url = api_base_url[:-1]
+    api_base_url = api_base_url.removesuffix("/")
 
     print(f"Found endpoint: {api_base_url}")
     print(f"Authentication type: {'Auth0' if is_auth0 else 'Standard'}")
@@ -507,7 +506,7 @@ def main():
         print("\n" + "=" * 50)
         print("   LOGIN FAILED")
         print("=" * 50)
-        print(f"\nError: {str(e)}")
+        print(f"\nError: {e!s}")
         print("\nPlease try again or check your credentials.")
         sys.exit(1)
 

@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
@@ -762,7 +762,7 @@ class TestNightscoutDeduplication:
         )
 
         # Simulate a seen fingerprint and save
-        uploader1._seen_fingerprints["abc123"] = datetime.now(timezone.utc).isoformat()
+        uploader1._seen_fingerprints["abc123"] = datetime.now(UTC).isoformat()
         await uploader1._save_dedup_state()
 
         # New instance should load the saved state
@@ -777,7 +777,7 @@ class TestNightscoutDeduplication:
 
     async def test_purge_removes_old_fingerprints(self, mock_nightscout_uploader):
         """Fingerprints older than 25 hours are removed by purge."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         old_ts = (now - timedelta(hours=26)).isoformat()
         recent_ts = (now - timedelta(hours=1)).isoformat()
 
@@ -829,7 +829,7 @@ class TestNightscoutDeduplication:
         assert uploader._seen_fingerprints == {}
 
         # Add a fingerprint in memory
-        uploader._seen_fingerprints["new_fp"] = datetime.now(timezone.utc).isoformat()
+        uploader._seen_fingerprints["new_fp"] = datetime.now(UTC).isoformat()
 
         # Second load should be a no-op (guard by _dedup_loaded)
         await uploader._load_dedup_state()

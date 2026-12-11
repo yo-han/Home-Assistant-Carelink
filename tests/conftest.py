@@ -39,8 +39,6 @@ def _create_mock_modules() -> dict[str, MagicMock]:
     class MockHomeAssistantError(Exception):
         """Mock HomeAssistant error."""
 
-        pass
-
     mock_modules["homeassistant.exceptions"].HomeAssistantError = MockHomeAssistantError
 
     # Set up FlowResultType mock

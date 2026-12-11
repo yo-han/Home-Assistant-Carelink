@@ -41,15 +41,15 @@ import logging
 import os
 import random
 import re
+import secrets
 import string
 import uuid
 from http.client import HTTPConnection
-import secrets
 from time import sleep
-import requests
 
 import curlify
 import OpenSSL
+import requests
 from seleniumwire import webdriver
 
 
@@ -143,12 +143,12 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
     is_auth0 = False
 
     for c in discover_resp["CP"]:
-        if c["region"].lower() == "us" and is_us_region:
-            key = c["UseSSOConfiguration"]
-            sso_url = c[key]
-            if "Auth0" in key:
-                is_auth0 = True
-        elif c["region"].lower() == "eu" and not is_us_region:
+        if (
+            c["region"].lower() == "us"
+            and is_us_region
+            or c["region"].lower() == "eu"
+            and not is_us_region
+        ):
             key = c["UseSSOConfiguration"]
             sso_url = c[key]
             if "Auth0" in key:
@@ -159,8 +159,7 @@ def resolve_endpoint_config(discovery_url, is_us_region=False):
 
     sso_config = json.loads(requests.get(sso_url).text)
     api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
-    if api_base_url.endswith("/"):
-        api_base_url = api_base_url[:-1]
+    api_base_url = api_base_url.removesuffix("/")
     return sso_config, api_base_url, is_auth0
 
 
@@ -294,7 +293,7 @@ def do_login_non_auth0(endpoint_config):
         raise Exception("Could not get token data")
 
     token_data = json.loads(token_req.text)
-    print(f"got token data from server")
+    print("got token data from server")
 
     token_data["client_id"] = token_req_data["client_id"]
     token_data["client_secret"] = token_req_data["client_secret"]
@@ -337,7 +336,7 @@ def do_login_auth0(endpoint_config):
         raise Exception("Could not get token data")
 
     token_data = json.loads(token_req.text)
-    print(f"got token data from server")
+    print("got token data from server")
 
     print(token_data)
 
@@ -398,13 +397,13 @@ def main(is_us_region):
     token_data = read_data_file(logindata_file)
 
     if token_data == None:
-        print(f"performing login...")
+        print("performing login...")
         endpoint_config = resolve_endpoint_config(
             discovery_url, is_us_region=is_us_region
         )
         token_data = do_login(endpoint_config)
     else:
-        print(f"token data file already exists")
+        print("token data file already exists")
 
 
 # Parse command line

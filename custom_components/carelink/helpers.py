@@ -1,5 +1,6 @@
 from homeassistant.util import dt as dt_util
-from .const import SENSOR_KEY_UPDATE_TIMESTAMP, DATA_STALE_TIMEDELTA
+
+from .const import DATA_STALE_TIMEDELTA, SENSOR_KEY_UPDATE_TIMESTAMP
 
 
 def is_data_stale(coordinator_data: dict, sensor_key: str) -> bool:

@@ -1,10 +1,6 @@
 """Tests for the Carelink integration __init__ module."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
-from zoneinfo import ZoneInfo
-
-import pytest
 
 from custom_components.carelink import (
     convert_date_to_isodate,
@@ -89,7 +85,7 @@ class TestSanitizeForLogging:
         }
         result = sanitize_for_logging(data)
 
-        for key in data.keys():
+        for key in data:
             assert result[key] == "[REDACTED]"
 
     def test_sanitize_non_dict_values(self):
@@ -433,7 +429,6 @@ class TestMigrateLegacyLogindata:
         """Test migration when legacy file exists and new file doesn't."""
         from custom_components.carelink import (
             _migrate_legacy_logindata,
-            LEGACY_AUTH_FILE,
         )
         from custom_components.carelink.api import AUTH_FILE_PREFIX
 
@@ -476,7 +471,6 @@ class TestMigrateLegacyLogindata:
         """Test migration skips if new file already exists."""
         from custom_components.carelink import (
             _migrate_legacy_logindata,
-            LEGACY_AUTH_FILE,
         )
         from custom_components.carelink.api import AUTH_FILE_PREFIX
 

@@ -12,11 +12,11 @@ import string
 import uuid
 from time import sleep
 
-import requests
 import OpenSSL
-from seleniumwire import webdriver
+import requests
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+from seleniumwire import webdriver
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +67,12 @@ class CarelinkAuth:
         is_auth0 = False
 
         for c in discover_resp["CP"]:
-            if c["region"].lower() == "us" and self.is_us_region:
-                key = c["UseSSOConfiguration"]
-                sso_url = c[key]
-                is_auth0 = "Auth0" in key
-            elif c["region"].lower() == "eu" and not self.is_us_region:
+            if (
+                c["region"].lower() == "us"
+                and self.is_us_region
+                or c["region"].lower() == "eu"
+                and not self.is_us_region
+            ):
                 key = c["UseSSOConfiguration"]
                 sso_url = c[key]
                 is_auth0 = "Auth0" in key
@@ -87,7 +88,7 @@ class CarelinkAuth:
 
         if is_auth0:
             # Auth0 config may have issuer at top level or we need to construct from server
-            if "issuer" in sso_config and sso_config["issuer"]:
+            if sso_config.get("issuer"):
                 api_base_url = sso_config["issuer"].rstrip("/")
             elif "server" in sso_config:
                 api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
@@ -105,8 +106,7 @@ class CarelinkAuth:
         else:
             api_base_url = f"https://{sso_config['server']['hostname']}:{sso_config['server']['port']}/{sso_config['server']['prefix']}"
 
-        if api_base_url.endswith("/"):
-            api_base_url = api_base_url[:-1]
+        api_base_url = api_base_url.removesuffix("/")
 
         logger.info(f"API base URL: {api_base_url}")
 
@@ -139,7 +139,7 @@ class CarelinkAuth:
 
         try:
             driver.get(url)
-            logger.info(f"Navigated to login page")
+            logger.info("Navigated to login page")
 
             # Wait for the redirect with the auth code
             max_wait = 300  # 5 minutes timeout

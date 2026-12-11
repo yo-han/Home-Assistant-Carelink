@@ -7,15 +7,14 @@ from typing import Any
 from urllib.parse import urlparse
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 
 from .api import CarelinkClient
-from .nightscout_uploader import NightscoutUploader
 from .const import DOMAIN, SCAN_INTERVAL
+from .nightscout_uploader import NightscoutUploader
 
 _LOGGER = logging.getLogger(__name__)
 

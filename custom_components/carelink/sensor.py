@@ -114,7 +114,7 @@ class CarelinkSensorEntity(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        attrKey = "{}_attributes".format(self.sensor_description.key)
+        attrKey = f"{self.sensor_description.key}_attributes"
 
         return self.coordinator.data.setdefault(attrKey, {})
 

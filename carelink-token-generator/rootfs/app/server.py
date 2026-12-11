@@ -6,9 +6,9 @@ import os
 import socket
 import subprocess
 import threading
-from flask import Flask, render_template, jsonify, request
 
 from carelink_auth import CarelinkAuth
+from flask import Flask, jsonify, render_template, request
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -94,7 +94,7 @@ def start_auth():
                     "message": "Login failed. Please try again.",
                     "token_file": None,
                 }
-        except Exception as e:
+        except Exception:
             logger.exception("Authentication error")
             auth_status = {
                 "status": "error",

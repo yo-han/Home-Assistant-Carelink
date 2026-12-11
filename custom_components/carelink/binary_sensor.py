@@ -12,13 +12,13 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import (
+    BINARY_SENSORS,
     COORDINATOR,
     DEVICE_PUMP_MODEL,
     DEVICE_PUMP_NAME,
     DEVICE_PUMP_SERIAL,
     DOMAIN,
     INTEGRATION_NAME,
-    BINARY_SENSORS,
 )
 from .helpers import is_data_stale
 
