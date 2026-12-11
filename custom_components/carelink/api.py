@@ -384,15 +384,17 @@ class CarelinkClient:
                 ]
                 self.__session_user = await self.__get_my_user()
 
-                if self.__session_user["role"] in ["CARE_PARTNER", "CARE_PARTNER_OUS"]:
-                    if not self.__carelink_patient_id:
-                        session_patients = await self.__get_patients()
-                        patient = self.__select_patient(session_patients)
-                        if patient:
-                            self.__carelink_patient_id = patient["username"]
-                            printdbg("Found patient [REDACTED] [REDACTED] ([REDACTED])")
-                        else:
-                            printdbg("No patient found.")
+                if (
+                    self.__session_user["role"] in ["CARE_PARTNER", "CARE_PARTNER_OUS"]
+                    and not self.__carelink_patient_id
+                ):
+                    session_patients = await self.__get_patients()
+                    patient = self.__select_patient(session_patients)
+                    if patient:
+                        self.__carelink_patient_id = patient["username"]
+                        printdbg("Found patient [REDACTED] [REDACTED] ([REDACTED])")
+                    else:
+                        printdbg("No patient found.")
             except Exception as error:
                 _LOGGER.debug(
                     "Carelink API: __execute_init_procedure() failed: exception %s",
@@ -403,14 +405,13 @@ class CarelinkClient:
                     try:
                         if await self.__refresh_token(
                             self.__session_config, self.__token_data
-                        ):
-                            if await self._get_access_token_payload(self.__token_data):
-                                printdbg(
-                                    f"New token is valid until {self.__auth_token_validto}"
-                                )
-                                await self._write_token_file(
-                                    self.__token_data, self.__auth_file_path
-                                )
+                        ) and await self._get_access_token_payload(self.__token_data):
+                            printdbg(
+                                f"New token is valid until {self.__auth_token_validto}"
+                            )
+                            await self._write_token_file(
+                                self.__token_data, self.__auth_file_path
+                            )
                     except Exception as e:
                         _LOGGER.debug("Carelink API: %s", e, exc_info=True)
                     return
@@ -476,12 +477,11 @@ class CarelinkClient:
         time_remaining = token_time - datetime.now(tz=UTC)
         if time_remaining < timedelta(seconds=AUTH_EXPIRE_DEADLINE_MINUTES * 60):
             printdbg(f"Current token is valid until {self.__auth_token_validto}")
-            if await self.__refresh_token(self.__session_config, self.__token_data):
-                if await self._get_access_token_payload(self.__token_data):
-                    printdbg(f"New token is valid until {self.__auth_token_validto}")
-                    await self._write_token_file(
-                        self.__token_data, self.__auth_file_path
-                    )
+            if await self.__refresh_token(
+                self.__session_config, self.__token_data
+            ) and await self._get_access_token_payload(self.__token_data):
+                printdbg(f"New token is valid until {self.__auth_token_validto}")
+                await self._write_token_file(self.__token_data, self.__auth_file_path)
         return True
 
     # Wrapper for data retrival methods

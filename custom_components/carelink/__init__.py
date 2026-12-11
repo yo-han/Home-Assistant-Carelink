@@ -605,7 +605,7 @@ def get_sg(sgs: list, pos: int) -> dict:
         array = [
             sg
             for sg in sgs
-            if "sensorState" in sg.keys() and sg["sensorState"] == "NO_ERROR_MESSAGE"
+            if "sensorState" in sg and sg["sensorState"] == "NO_ERROR_MESSAGE"
         ]
         sorted_array = sorted(
             array,

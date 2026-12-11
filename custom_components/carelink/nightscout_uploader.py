@@ -241,7 +241,7 @@ class NightscoutUploader:
 
     @staticmethod
     def __getTimestampFromIso(value, default_tz=UTC):
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=default_tz)
         return dt.astimezone(UTC)
