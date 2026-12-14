@@ -433,11 +433,15 @@ class NightscoutUploader:
         result = list()
         for basal in raw:
             _,date_string=self.__getDataStringFromIso(basal["timestamp"], tz)
+            # CareLink reports the units delivered in one 5-minute auto basal step;
+            # Nightscout and its clients expect a rate in U/h.
+            rate = round(float(basal["data"]["dataValues"]["bolusAmount"]) * 12, 3)
             result.append(dict(
                 enteredBy=NS_USER_AGENT,
                 eventType="Temp Basal",
                 duration=5,
-                absolute=basal["data"]["dataValues"]["bolusAmount"],
+                absolute=rate,
+                rate=rate,
                 created_at=date_string,
                 ))
         return result
