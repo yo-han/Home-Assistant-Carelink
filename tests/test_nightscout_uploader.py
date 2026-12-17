@@ -603,6 +603,26 @@ class TestNightscoutDataTransformation:
         )
         assert result == "ANOTHER_TEST"
 
+    def test_get_basal_entries_reports_hourly_rate(self, mock_nightscout_uploader):
+        """A 5-minute auto basal amount becomes a Temp Basal rate in U/h."""
+        markers = [
+            {
+                "type": "AUTO_BASAL_DELIVERY",
+                "timestamp": "2026-12-14T14:44:48",
+                "data": {"dataValues": {"bolusAmount": "0.05000000074505806"}},
+            }
+        ]
+
+        entries = mock_nightscout_uploader._NightscoutUploader__getBasalEntries(
+            markers, ZoneInfo("UTC")
+        )
+
+        assert len(entries) == 1
+        assert entries[0]["eventType"] == "Temp Basal"
+        assert entries[0]["duration"] == 5
+        assert entries[0]["rate"] == 0.6
+        assert entries[0]["absolute"] == 0.6
+
 
 class TestNightscoutDeduplication:
     """Tests for deduplication logic."""
