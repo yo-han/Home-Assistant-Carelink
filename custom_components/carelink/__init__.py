@@ -17,7 +17,13 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util.dt import DEFAULT_TIME_ZONE
 
-from .api import AUTH_FILE_PREFIX, LEGACY_AUTH_FILE, SHARED_AUTH_FILE, CarelinkClient
+from .api import (
+    AUTH_FILE_PREFIX,
+    LEGACY_AUTH_FILE,
+    SHARED_AUTH_FILE,
+    CarelinkClient,
+    redacted_exception,
+)
 from .const import (
     BINARY_SENSOR_KEY_CONDUIT_IN_RANGE,
     BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE,
@@ -247,14 +253,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await entry_data[CLIENT].close()
             except Exception as error:
                 _LOGGER.warning(
-                    "Failed to close Carelink client: %s", error, exc_info=True
+                    "Failed to close Carelink client",
+                    exc_info=redacted_exception(error),
                 )
         if UPLOADER in entry_data:
             try:
                 await entry_data[UPLOADER].close()
             except Exception as error:
                 _LOGGER.warning(
-                    "Failed to close Nightscout uploader: %s", error, exc_info=True
+                    "Failed to close Nightscout uploader",
+                    exc_info=redacted_exception(error),
                 )
 
     return unload_ok
@@ -287,7 +295,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         if recent_data and "patientData" in recent_data:
             recent_data = recent_data["patientData"]
 
-        _LOGGER.debug("Before Data parsing %s", sanitize_for_logging(recent_data))
+        _LOGGER.debug("Parsing CareLink data")
         try:
             if recent_data is not None and "clientTimeZoneName" in recent_data:
                 client_timezone = recent_data["clientTimeZoneName"]
@@ -302,8 +310,10 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
             _LOGGER.debug("Using timezone %s", DEFAULT_TIME_ZONE)
 
-        except Exception:
-            _LOGGER.exception("Can not set timezone to %s", timezone_map)
+        except Exception as error:
+            _LOGGER.error(
+                "Cannot set CareLink timezone", exc_info=redacted_exception(error)
+            )
             timezone = ZoneInfo("Europe/London")
 
         _LOGGER.debug("Using timezone %s", DEFAULT_TIME_ZONE)
@@ -593,7 +603,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                 "medicalDeviceInformation"
             ].setdefault("systemId", UNAVAILABLE)
 
-        _LOGGER.debug("_async_update_data: %s", sanitize_for_logging(data))
+        _LOGGER.debug("Parsed %d CareLink fields", len(data))
 
         return data
 
@@ -617,9 +627,9 @@ def get_sg(sgs: list, pos: int) -> dict:
             return sorted_array[pos]
         else:
             return None
-    except Exception:
-        _LOGGER.exception(
-            "the sg data could not be tracked correctly. A unknown error happened while parsing the data."
+    except Exception as error:
+        _LOGGER.error(
+            "CareLink sg data could not be tracked", exc_info=redacted_exception(error)
         )
         return None
 
@@ -638,9 +648,9 @@ def get_active_notification(last_alarm: list, notifications: list) -> dict:
                 if last_alarm["GUID"] == entry["referenceGUID"]:
                     return None
             return last_alarm
-    except Exception:
-        _LOGGER.exception(
-            "Check if your Carelink data contains an active notification, it seems to be missing."
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot parse the active notification", exc_info=redacted_exception(error)
         )
         return last_alarm
 
@@ -670,9 +680,10 @@ def get_last_marker(marker_type: str, markers: list) -> dict:
             index_error,
         )
         return None
-    except Exception:
-        _LOGGER.exception(
-            "the marker with type '%s' could not be tracked correctly. A unknown error happened while parsing the data.",
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot parse the marker with type '%s'",
             marker_type,
+            exc_info=redacted_exception(error),
         )
         return None

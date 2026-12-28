@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import aiofiles
 import httpx
 
+from .api import redacted_exception
 from .const import (
     CARELINK_CODE_MAP,
 )
@@ -252,9 +253,8 @@ class NightscoutUploader:
             data = self.__getDeviceStatus(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setDeviceStatus() exception: %s",
-                error,
-                exc_info=True,
+                "Nightscout API: __setDeviceStatus() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "devicestatus")
@@ -265,7 +265,7 @@ class NightscoutUploader:
             data = self.__getSGS(rawdata, tz, last_sg_trend)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setSGS() exception: %s", error, exc_info=True
+                "Nightscout API: __setSGS() failed", exc_info=redacted_exception(error)
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "entries")
@@ -276,7 +276,8 @@ class NightscoutUploader:
             data = self.__getBasal(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setBasal() exception: %s", error, exc_info=True
+                "Nightscout API: __setBasal() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -287,7 +288,8 @@ class NightscoutUploader:
             data = self.__getBolus(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setBolus() exception: %s", error, exc_info=True
+                "Nightscout API: __setBolus() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -298,7 +300,8 @@ class NightscoutUploader:
             data = self.__getAutoBolus(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setAutoBolus() exception: %s", error, exc_info=True
+                "Nightscout API: __setAutoBolus() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -309,7 +312,8 @@ class NightscoutUploader:
             data = self.__getAlarms(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setAlarms() exception: %s", error, exc_info=True
+                "Nightscout API: __setAlarms() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -320,7 +324,7 @@ class NightscoutUploader:
             data = self.__getMsgs(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setMsgs() exception: %s", error, exc_info=True
+                "Nightscout API: __setMsgs() failed", exc_info=redacted_exception(error)
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -331,7 +335,8 @@ class NightscoutUploader:
             data = self.__getAlerts(rawdata, tz)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setAlerts() exception: %s", error, exc_info=True
+                "Nightscout API: __setAlerts() failed",
+                exc_info=redacted_exception(error),
             )
             data = []
         return await self.__set_data(self.__nightscout_url, data, "treatments")
@@ -364,13 +369,13 @@ class NightscoutUploader:
                 if fingerprint:
                     self._seen_fingerprints[fingerprint] = datetime.now(UTC).isoformat()
         except httpx.TimeoutException as error:
-            printdbg(f"__set_data() failed: request timeout - {error}")
+            printdbg(f"__set_data() failed: request timeout - {type(error).__name__}")
             success = False
         except httpx.RequestError as error:
-            printdbg(f"__set_data() failed: network error - {error}")
+            printdbg(f"__set_data() failed: network error - {type(error).__name__}")
             success = False
         except ValueError as error:
-            printdbg(f"__set_data() failed: {error}")
+            printdbg(f"__set_data() failed: {type(error).__name__}")
             success = False
         printdbg(f"__set_data() {data_type}: uploaded={uploaded}, skipped={skipped}")
         return success

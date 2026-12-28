@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 
-from .api import CarelinkClient
+from .api import CarelinkClient, redacted_exception
 from .const import DOMAIN, SCAN_INTERVAL
 from .nightscout_uploader import NightscoutUploader
 
@@ -40,9 +40,10 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     finally:
         try:
             await client.close()
-        except Exception:
+        except Exception as error:
             _LOGGER.warning(
-                "Failed to close Carelink client during validation", exc_info=True
+                "Failed to close Carelink client during validation",
+                exc_info=redacted_exception(error),
             )
 
     nightscout_url = data.setdefault("nightscout_url", None)
@@ -70,10 +71,10 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         finally:
             try:
                 await uploader.close()
-            except Exception:
+            except Exception as error:
                 _LOGGER.warning(
                     "Failed to close Nightscout uploader during validation",
-                    exc_info=True,
+                    exc_info=redacted_exception(error),
                 )
 
     return {"title": "Carelink"}
@@ -165,8 +166,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             except InvalidAuth:
                 errors["base"] = "invalid_auth"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception")
+            except Exception as error:  # pylint: disable=broad-except
+                _LOGGER.error(
+                    "Unexpected configuration error", exc_info=redacted_exception(error)
+                )
                 errors["base"] = "unknown"
             else:
                 return self.async_create_entry(title=info["title"], data=user_input)
@@ -198,8 +201,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             except InvalidAuth:
                 errors["base"] = "invalid_auth"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception")
+            except Exception as error:  # pylint: disable=broad-except
+                _LOGGER.error(
+                    "Unexpected configuration error", exc_info=redacted_exception(error)
+                )
                 errors["base"] = "unknown"
             else:
                 return self.async_update_reload_and_abort(entry, data=full_config)

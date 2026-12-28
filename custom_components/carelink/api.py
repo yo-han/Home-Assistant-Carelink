@@ -55,6 +55,11 @@ DEBUG = False
 _LOGGER = logging.getLogger(__name__)
 
 
+def redacted_exception(error: Exception) -> Exception:
+    """Keep the stack and error class without the message, notes or chained errors."""
+    return Exception(type(error).__name__).with_traceback(error.__traceback__)
+
+
 def printdbg(msg):
     """Debug logger/print function"""
     _LOGGER.debug("Carelink API: %s", msg)
@@ -204,11 +209,15 @@ class CarelinkClient:
                             f"__get_data() session response is not OK: {response.status_code}"
                         )
             except httpx.TimeoutException as error:
-                printdbg(f"__get_data() failed: request timeout - {error}")
+                printdbg(
+                    f"__get_data() failed: request timeout - {type(error).__name__}"
+                )
             except httpx.RequestError as error:
-                printdbg(f"__get_data() failed: network error - {error}")
+                printdbg(f"__get_data() failed: network error - {type(error).__name__}")
             except (ValueError, KeyError, json.JSONDecodeError) as error:
-                printdbg(f"__get_data() failed: response error - {error}")
+                printdbg(
+                    f"__get_data() failed: response error - {type(error).__name__}"
+                )
             else:
                 jsondata = json.loads(response.text)
 
@@ -315,8 +324,11 @@ class CarelinkClient:
                 sso_base_url + sso_config["system_endpoints"]["token_endpoint_path"]
             )
             config["token_url"] = token_url
-        except Exception as e:
-            _LOGGER.debug("Carelink API: %s", e, exc_info=True)
+        except Exception as error:
+            _LOGGER.debug(
+                "Carelink API: configuration lookup failed",
+                exc_info=redacted_exception(error),
+            )
         return config
 
     # Periodic data from CareLink Cloud
@@ -360,7 +372,7 @@ class CarelinkClient:
             token_validto = payload_json["exp"]
             token_validto -= 600
         except (KeyError, IndexError, ValueError, json.JSONDecodeError) as error:
-            printdbg(f"Malformed access token: {error}")
+            printdbg(f"Malformed access token: {type(error).__name__}")
             return None
         # Save expiration time
         token_dt = datetime.fromtimestamp(token_validto, tz=UTC)
@@ -404,9 +416,8 @@ class CarelinkClient:
                         printdbg("No patient found.")
             except Exception as error:
                 _LOGGER.debug(
-                    "Carelink API: __execute_init_procedure() failed: exception %s",
-                    error,
-                    exc_info=True,
+                    "Carelink API: __execute_init_procedure() failed",
+                    exc_info=redacted_exception(error),
                 )
                 if self.__last_response_code in AUTH_ERROR_CODES:
                     try:
@@ -419,8 +430,11 @@ class CarelinkClient:
                             await self._write_token_file(
                                 self.__token_data, self.__auth_file_path
                             )
-                    except Exception as e:
-                        _LOGGER.debug("Carelink API: %s", e, exc_info=True)
+                    except Exception as error:
+                        _LOGGER.debug(
+                            "Carelink API: token refresh failed",
+                            exc_info=redacted_exception(error),
+                        )
                     return
             self.__initialized = True
         return
@@ -429,7 +443,6 @@ class CarelinkClient:
         printdbg("__refresh_token")
         success = False
         token_url = config["token_url"]
-        printdbg(f"Token refresh URL: {token_url}")
 
         user_data = {
             "refresh_token": token_data["refresh_token"],
@@ -442,9 +455,6 @@ class CarelinkClient:
             headers = {}
             if "mag-identifier" in token_data:
                 headers["mag-identifier"] = token_data["mag-identifier"]
-            printdbg(
-                f"Trying to refresh token with client_id: {token_data['client_id']}"
-            )
             response = await self.post_async(
                 url=token_url, headers=headers, data=user_data
             )
@@ -456,18 +466,15 @@ class CarelinkClient:
                 self.__token_data["refresh_token"] = response_data["refresh_token"]
                 success = True
             else:
-                printdbg(f"Token refresh response body: {response.text}")
-                raise ValueError(
-                    f"Failed to refresh token ({self.__last_response_code})"
-                )
+                printdbg(f"Token refresh failed (HTTP {self.__last_response_code})")
         except httpx.TimeoutException as error:
-            printdbg(f"Token refresh failed: request timeout - {error}")
+            printdbg(f"Token refresh failed: request timeout - {type(error).__name__}")
             success = False
         except httpx.RequestError as error:
-            printdbg(f"Token refresh failed: network error - {error}")
+            printdbg(f"Token refresh failed: network error - {type(error).__name__}")
             success = False
         except (ValueError, KeyError, json.JSONDecodeError) as error:
-            printdbg(f"Token refresh failed: {error}")
+            printdbg(f"Token refresh failed: {type(error).__name__}")
             success = False
         return success
 
