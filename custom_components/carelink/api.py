@@ -26,7 +26,14 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import aiofiles
-import httpx
+
+try:
+    import httpx
+except ModuleNotFoundError as error:
+    if error.name != "httpx":
+        raise
+    # Running this file directly skips Home Assistant's httpx2 alias.
+    import httpx2 as httpx
 
 # Version string
 VERSION = "0.4"

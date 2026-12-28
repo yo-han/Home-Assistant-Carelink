@@ -1,11 +1,27 @@
 """Tests for the Carelink API client."""
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiofiles
 import httpx
 import pytest
+
+
+def test_standalone_client_help():
+    """The CLI starts without importing Home Assistant or the pytest alias."""
+    script = Path(__file__).parents[1] / "custom_components/carelink/api.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert "--patientId" in result.stdout
 
 
 class TestCarelinkClient:
