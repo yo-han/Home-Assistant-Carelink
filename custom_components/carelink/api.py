@@ -23,7 +23,7 @@ import base64
 import json
 import logging
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import aiofiles
 
@@ -34,6 +34,9 @@ except ModuleNotFoundError as error:
         raise
     # Running this file directly skips Home Assistant's httpx2 alias.
     import httpx2 as httpx
+
+# Older Home Assistant hosts run Python versions before datetime.UTC (3.11).
+UTC = timezone(timedelta(0))
 
 # Version string
 VERSION = "0.4"

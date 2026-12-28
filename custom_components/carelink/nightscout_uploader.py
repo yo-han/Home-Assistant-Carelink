@@ -5,12 +5,12 @@ import json
 import logging
 import math
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import aiofiles
 import httpx
 
-from .api import redacted_exception
+from .api import UTC, redacted_exception
 from .const import (
     CARELINK_CODE_MAP,
 )
@@ -242,6 +242,9 @@ class NightscoutUploader:
 
     @staticmethod
     def __getTimestampFromIso(value, default_tz=UTC):
+        # Python 3.9 and 3.10 need a numeric UTC offset.
+        if value.endswith("Z"):
+            value = value[:-1] + "+00:00"
         dt = datetime.fromisoformat(value)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=default_tz)

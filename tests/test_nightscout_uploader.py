@@ -229,6 +229,23 @@ class TestNightscoutDataTransformation:
         pump_values = {key: pump[key] for key in ("reservoir", "iob") if key in pump}
         assert pump_values == expected_pump_values
 
+    def test_device_status_utc_on_older_python(self, mock_nightscout_uploader):
+        """A Z suffix denotes UTC even on hosts whose ISO parser rejects it."""
+
+        def legacy_fromisoformat(value):
+            if value.endswith("Z"):
+                raise ValueError("Unsupported ISO suffix")
+            return datetime.fromisoformat(value)
+
+        with patch("custom_components.carelink.nightscout_uploader.datetime") as clock:
+            clock.fromisoformat.side_effect = legacy_fromisoformat
+            measured = (
+                mock_nightscout_uploader._NightscoutUploader__parseDeviceStatusTime(
+                    "2024-01-15T12:00:00Z", ZoneInfo("Europe/Amsterdam")
+                )
+            )
+        assert measured == datetime(2024, 1, 15, 12, tzinfo=UTC)
+
     @pytest.mark.parametrize(
         ("carelink_timestamps", "expected_created_at"),
         [
