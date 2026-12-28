@@ -127,7 +127,11 @@ The scan interval of the integration can be configured during the integration se
 User can configure anything between 30 and 300 seconds. Default is 60 seconds.
 
 ### Nightscout
-To use the Nightscout uploader, it is mandatory to provide the Nightscout URL and the Nightscout API secret.
+
+The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
+
+Enter your Nightscout URL and API secret. The uploader computes the SHA-512 hash for the `API-SECRET` header. You can keep your existing URL and secret.
+
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
 Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.
 

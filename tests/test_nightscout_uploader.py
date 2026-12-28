@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import aiofiles
+import httpx
 import pytest
 
 from custom_components.carelink.nightscout_uploader import NightscoutUploader
@@ -32,15 +33,47 @@ class TestNightscoutUploaderInit:
             == "https://nightscout.example.com"
         )
 
-    def test_init_secret_hashing(self):
-        """Test that secret is hashed with SHA1."""
+    async def test_api_secret_on_connection_and_uploads(self, mock_recent_data):
+        """Nightscout 14.2+ accepts the lowercase SHA-512 hex digest of the UTF-8 secret."""
         uploader = NightscoutUploader(
-            nightscout_url="https://test.com",
-            nightscout_secret="testsecret",
+            "https://example.invalid", "example-nightscout-café"
         )
-        # SHA1 hash of "testsecret" should be stored
-        assert uploader._NightscoutUploader__hashedSecret is not None
-        assert len(uploader._NightscoutUploader__hashedSecret) == 40  # SHA1 hex length
+        expected = (
+            "59bf70ea4ddfd7a1bbfea481489239be1f98630c176fbb934190b4093a944776"
+            "7e9d7d055496e6830b4f6d2c4b99701ed0fbf7f663d922a8afbe5af72725f2df"
+        )
+        requests = []
+
+        def capture(request):
+            requests.append(request)
+            return httpx.Response(200, json=[])
+
+        data = {
+            **mock_recent_data,
+            "conduitBatteryStatus": "NORMAL",
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            "markers": [
+                {
+                    "type": "AUTO_BASAL_DELIVERY",
+                    "timestamp": mock_recent_data["lastConduitDateTime"],
+                    "data": {"dataValues": {"bolusAmount": "0.05"}},
+                }
+            ],
+        }
+        async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as client:
+            uploader._async_client = client
+            assert await uploader.reachServer()
+            await uploader.send_recent_data(data, UTC)
+
+        assert {(r.method, r.url.path) for r in requests} == {
+            ("GET", "/api/v1/devicestatus.json"),
+            ("POST", "/api/v1/devicestatus"),
+            ("POST", "/api/v1/entries"),
+            ("POST", "/api/v1/treatments"),
+        }
+        for request in requests:
+            assert request.headers["API-SECRET"] == expected
 
 
 class TestNightscoutUploaderClient:
