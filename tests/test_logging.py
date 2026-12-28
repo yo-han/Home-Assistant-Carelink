@@ -1,0 +1,115 @@
+"""Check the formatted logs, including chained exceptions and debug output."""
+
+import logging
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.carelink import (
+    CLIENT,
+    DOMAIN,
+    UPLOADER,
+    async_unload_entry,
+    get_active_notification,
+    get_last_marker,
+    get_sg,
+)
+from custom_components.carelink.config_flow import validate_input
+
+SAMPLE = "sample-170@example.invalid"
+
+
+@pytest.mark.parametrize(
+    ("parse", "args", "expected", "context"),
+    [
+        (
+            get_sg,
+            ([{"sensorState": "NO_ERROR_MESSAGE", "timestamp": SAMPLE}], 0),
+            None,
+            "sg data",
+        ),
+        (
+            get_active_notification,
+            ({"GUID": "a"}, {"clearedNotifications": [{"dateTime": SAMPLE}]}),
+            {"GUID": "a"},
+            "active notification",
+        ),
+        (
+            get_last_marker,
+            ("MEAL", [{"type": "MEAL", "timestamp": SAMPLE}]),
+            None,
+            "MEAL",
+        ),
+    ],
+)
+def test_invalid_dates_are_private(parse, args, expected, context, caplog):
+    assert parse(*args) == expected
+    assert context in caplog.text
+    assert "ValueError" in caplog.text
+    assert SAMPLE not in caplog.text
+
+
+async def test_validation_and_unload_errors_are_private(caplog, monkeypatch):
+    from custom_components.carelink import config_flow
+
+    client = AsyncMock()
+    uploader = AsyncMock()
+    client.close.side_effect = RuntimeError(SAMPLE)
+    uploader.close.side_effect = RuntimeError(SAMPLE)
+    monkeypatch.setattr(config_flow, "CarelinkClient", lambda *a, **kw: client)
+    monkeypatch.setattr(config_flow, "NightscoutUploader", lambda *a: uploader)
+    hass, entry = MagicMock(), MagicMock()
+    hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+    hass.data = {DOMAIN: {entry.entry_id: {CLIENT: client, UPLOADER: uploader}}}
+    await validate_input(
+        hass, {"nightscout_url": "https://example.invalid", "nightscout_api": "test"}
+    )
+    assert await async_unload_entry(hass, entry)
+    assert caplog.text.count("Failed to close") == 4
+    assert SAMPLE not in caplog.text
+
+
+async def test_refresh_failure_is_private(mock_carelink_client, caplog):
+    caplog.set_level(logging.DEBUG)
+    client = mock_carelink_client
+    client.post_async = AsyncMock(return_value=MagicMock(status_code=401, text=SAMPLE))
+    assert not await client._CarelinkClient__refresh_token(
+        {"token_url": "https://example.invalid"},
+        {"refresh_token": "test", "client_id": SAMPLE},
+    )
+    assert "401" in caplog.text
+    assert SAMPLE not in caplog.text
+
+
+async def test_upload_error_is_private(mock_nightscout_uploader, caplog):
+    caplog.set_level(logging.DEBUG)
+    uploader = mock_nightscout_uploader
+    marker = {
+        "timestamp": "2026-01-01T00:00:00Z",
+        "type": "AUTO_BASAL_DELIVERY",
+        "data": {"dataValues": {"bolusAmount": SAMPLE}},
+    }
+    assert not await uploader._NightscoutUploader__setBasal([marker], None)
+    assert "__setBasal" in caplog.text
+    assert "ValueError" in caplog.text
+    assert SAMPLE not in caplog.text
+
+
+async def test_nested_error_keeps_only_the_outer_type(mock_carelink_client, caplog):
+    async def fail():
+        try:
+            raise ValueError(SAMPLE)
+        except ValueError as cause:
+            error = RuntimeError(SAMPLE)
+            error.add_note(SAMPLE)
+            raise error from cause
+
+    caplog.set_level(logging.DEBUG)
+    mock_carelink_client.close = fail
+    hass, entry = MagicMock(), MagicMock()
+    hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+    hass.data = {DOMAIN: {entry.entry_id: {CLIENT: mock_carelink_client}}}
+    assert await async_unload_entry(hass, entry)
+    assert "RuntimeError" in caplog.text
+    assert "ValueError" not in caplog.text
+    assert SAMPLE not in caplog.text

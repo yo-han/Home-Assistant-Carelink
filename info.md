@@ -27,3 +27,4 @@ the [Python port](https://github.com/ondrej1024/carelink-python-client) from ano
 - Guardian Connect CGM inside US: **not tested yet!** (possibly a care partner account)
 - 7xxG pump outside US: care partner account (same as for Medtronic CareLink Connect app)
 - 7xxG pump inside US: care partner account (same as for Medtronic CareLink Connect app)
+- Optional Nightscout uploads require Nightscout 14.2.0 or later.

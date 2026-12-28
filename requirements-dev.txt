@@ -1,0 +1,6 @@
+# HACS installs CareLink into an existing Home Assistant instance.
+# Audit the local host separately with pip-audit -r requirements.txt -r requirements-dev.txt.
+homeassistant==2026.12.3
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.7

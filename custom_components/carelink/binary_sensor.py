@@ -12,13 +12,13 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import (
+    BINARY_SENSORS,
     COORDINATOR,
     DEVICE_PUMP_MODEL,
     DEVICE_PUMP_NAME,
     DEVICE_PUMP_SERIAL,
     DOMAIN,
     INTEGRATION_NAME,
-    BINARY_SENSORS,
 )
 from .helpers import is_data_stale
 
@@ -44,8 +44,7 @@ async def async_setup_entry(
 
         entities.append(
             # pylint: disable=too-many-function-args
-            CarelinkConnectivityEntity(
-                coordinator, sensor_description, entity_name)
+            CarelinkConnectivityEntity(coordinator, sensor_description, entity_name)
         )
 
     async_add_entities(entities)
@@ -94,7 +93,9 @@ class CarelinkConnectivityEntity(CoordinatorEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Return the status of the requested attribute."""
-        return self.coordinator.data.setdefault(self.sensor_description.key, None) is True
+        return (
+            self.coordinator.data.setdefault(self.sensor_description.key, None) is True
+        )
 
     @property
     def entity_category(self):

@@ -1,7 +1,7 @@
+# CareLink and standalone client dependencies. Keep the shared pins compatible
+# with the Home Assistant test environment in requirements-dev.txt.
+aiofiles==25.1.0
 colorlog==6.7.0
-homeassistant==2026.7.0
+httpx2==2.14.0
+voluptuous==0.16.0
 pip>=25.3
-ruff==0.0.292
-pytest>=7.4.0
-pytest-asyncio>=0.21.0
-pytest-cov>=4.1.0

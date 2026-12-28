@@ -1,13 +1,14 @@
 """Carelink Token Generator - Web UI Server."""
+
 import json
 import logging
 import os
 import socket
 import subprocess
 import threading
-from flask import Flask, render_template, jsonify, request
 
 from carelink_auth import CarelinkAuth
+from flask import Flask, jsonify, render_template, request
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -19,9 +20,15 @@ app = Flask(__name__)
 auth_status = {
     "status": "idle",  # idle, running, success, error
     "message": "",
-    "token_file": None
+    "token_file": None,
 }
 auth_thread = None
+
+
+def redacted_exception(error: Exception) -> Exception:
+    """Keep the stack without including browser input or provider responses."""
+    return Exception(type(error).__name__).with_traceback(error.__traceback__)
+
 
 # Read region from options
 def get_region():
@@ -32,6 +39,7 @@ def get_region():
             options = json.load(f)
             return options.get("region", "eu")
     return "eu"
+
 
 # Output path for logindata.json
 def get_output_path():
@@ -65,7 +73,7 @@ def start_auth():
     auth_status = {
         "status": "running",
         "message": "Starting authentication...",
-        "token_file": None
+        "token_file": None,
     }
 
     region = get_region()
@@ -83,20 +91,23 @@ def start_auth():
                 auth_status = {
                     "status": "success",
                     "message": f"Login successful! Token saved to {output_path}",
-                    "token_file": output_path
+                    "token_file": output_path,
                 }
             else:
                 auth_status = {
                     "status": "error",
                     "message": "Login failed. Please try again.",
-                    "token_file": None
+                    "token_file": None,
                 }
-        except Exception as e:
-            logger.exception("Authentication error")
+        except Exception as error:
+            logger.error(
+                "Authentication error",
+                exc_info=redacted_exception(error),
+            )
             auth_status = {
                 "status": "error",
                 "message": "An internal error occurred during authentication. Please try again.",
-                "token_file": None
+                "token_file": None,
             }
 
     auth_thread = threading.Thread(target=run_auth, daemon=True)
@@ -109,11 +120,7 @@ def start_auth():
 def reset():
     """Reset the authentication status."""
     global auth_status
-    auth_status = {
-        "status": "idle",
-        "message": "",
-        "token_file": None
-    }
+    auth_status = {"status": "idle", "message": "", "token_file": None}
     return jsonify({"status": "reset"})
 
 
@@ -132,9 +139,9 @@ def send_text():
         subprocess.run(["xdotool", "type", "--", text], env=env, check=True)
 
         return jsonify({"status": "ok"})
-    except Exception as e:
-        logger.exception("Failed to send text")
-        return jsonify({"status": "error", "message": str(e)}), 500
+    except Exception as error:
+        logger.error("Failed to send text", exc_info=redacted_exception(error))
+        return jsonify({"status": "error", "message": "Failed to send text"}), 500
 
 
 @app.route("/local-ip")
@@ -147,7 +154,7 @@ def local_ip():
         ip = s.getsockname()[0]
         s.close()
         return jsonify({"ip": ip})
-    except Exception:
+    except OSError:
         return jsonify({"ip": None})
 
 

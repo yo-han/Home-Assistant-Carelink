@@ -1,9 +1,6 @@
 """Tests for the Carelink integration __init__ module."""
-from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
-from zoneinfo import ZoneInfo
 
-import pytest
+from datetime import datetime
 
 from custom_components.carelink import (
     convert_date_to_isodate,
@@ -88,7 +85,7 @@ class TestSanitizeForLogging:
         }
         result = sanitize_for_logging(data)
 
-        for key in data.keys():
+        for key in data:
             assert result[key] == "[REDACTED]"
 
     def test_sanitize_non_dict_values(self):
@@ -235,6 +232,15 @@ class TestGetSg:
         assert result is not None
         assert result["sg"] == 125
 
+    def test_get_sg_logs_unparseable_data(self, caplog):
+        """Test that unparseable SG data is logged with its exception."""
+        result = get_sg(None, 0)
+
+        assert result is None
+        record = caplog.records[-1]
+        assert "sg data could not be tracked" in record.getMessage()
+        assert record.exc_info is not None
+
 
 class TestGetActiveNotification:
     """Tests for the get_active_notification function.
@@ -305,6 +311,17 @@ class TestGetActiveNotification:
         result = get_active_notification(last_alarm, notifications)
 
         assert result == last_alarm
+
+    def test_unparseable_notifications_are_logged(self, caplog):
+        """Test that unparseable notification data is logged with its exception."""
+        last_alarm = {"GUID": "alarm-guid-123"}
+
+        result = get_active_notification(last_alarm, None)
+
+        assert result == last_alarm
+        record = caplog.records[-1]
+        assert "active notification" in record.getMessage()
+        assert record.exc_info is not None
 
 
 class TestGetLastMarker:
@@ -424,13 +441,24 @@ class TestGetLastMarker:
         # Should return the 18:00 marker (most recent)
         assert result["ATTRS"]["amount"] == 60
 
+    def test_unparseable_markers_are_logged_with_type(self, caplog):
+        """Test that an unexpected parse error logs the marker type and traceback."""
+        result = get_last_marker("MEAL", None)
+
+        assert result is None
+        record = caplog.records[-1]
+        assert "the marker with type 'MEAL'" in record.getMessage()
+        assert record.exc_info is not None
+
 
 class TestMigrateLegacyLogindata:
     """Tests for the _migrate_legacy_logindata function."""
 
     def test_migrate_legacy_file_exists(self, tmp_path):
         """Test migration when legacy file exists and new file doesn't."""
-        from custom_components.carelink import _migrate_legacy_logindata, LEGACY_AUTH_FILE
+        from custom_components.carelink import (
+            _migrate_legacy_logindata,
+        )
         from custom_components.carelink.api import AUTH_FILE_PREFIX
 
         # Create the legacy directory structure
@@ -470,7 +498,9 @@ class TestMigrateLegacyLogindata:
 
     def test_migrate_new_file_already_exists(self, tmp_path):
         """Test migration skips if new file already exists."""
-        from custom_components.carelink import _migrate_legacy_logindata, LEGACY_AUTH_FILE
+        from custom_components.carelink import (
+            _migrate_legacy_logindata,
+        )
         from custom_components.carelink.api import AUTH_FILE_PREFIX
 
         # Create the legacy directory structure and file
