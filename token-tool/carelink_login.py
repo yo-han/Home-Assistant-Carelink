@@ -173,7 +173,7 @@ def do_captcha(url, redirect_url):
             else:
                 print("\nCould not auto-fill all fields. Please enter manually.")
         except WebDriverException as e:
-            print(f"\nAuto-fill failed: {e}")
+            print(f"\nAuto-fill failed: {type(e).__name__}")
             print("Please enter credentials manually.")
 
     # Wait for login with timeout
@@ -347,8 +347,9 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
     )
 
     if reg_req.status_code != 200:
-        error_desc = json.loads(reg_req.text).get("error_description", "Unknown error")
-        raise CarelinkLoginError(f"Could not register device: {error_desc}")
+        raise CarelinkLoginError(
+            f"Could not register device (HTTP {reg_req.status_code})"
+        )
 
     # Get token
     token_req_url = (
@@ -369,7 +370,9 @@ def do_login_non_auth0(endpoint_config, logindata_file, rsa_keysize):
     )
 
     if token_req.status_code != 200:
-        raise CarelinkLoginError("Could not get token data from server")
+        raise CarelinkLoginError(
+            f"Could not get token data from server (HTTP {token_req.status_code})"
+        )
 
     token_data = json.loads(token_req.text)
     token_data["client_id"] = token_req_data["client_id"]
@@ -416,8 +419,9 @@ def do_login_auth0(endpoint_config, logindata_file):
     )
 
     if token_req.status_code != 200:
-        print(f"Error response: {token_req.text}")
-        raise CarelinkLoginError("Could not get token data from server")
+        raise CarelinkLoginError(
+            f"Could not get token data from server (HTTP {token_req.status_code})"
+        )
 
     token_data = json.loads(token_req.text)
     token_data["client_id"] = token_req_data["client_id"]
@@ -511,7 +515,8 @@ def main():
         print("\n" + "=" * 50)
         print("   LOGIN FAILED")
         print("=" * 50)
-        print(f"\nError: {e!s}")
+        reason = str(e) if isinstance(e, CarelinkLoginError) else type(e).__name__
+        print(f"\nError: {reason}")
         print("\nPlease try again or check your credentials.")
         raise SystemExit(1) from e
 

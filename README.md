@@ -94,7 +94,6 @@ You might need to install the following Python packages to satisfy the script's 
 - requests (pip install requests)
 - OpenSSL (pip install pyOpenSSL)
 - seleniumwire (pip install selenium-wire)
-- curlify (pip install curlify)
 - blinker vertion 1.7.0 (pip install blinker==1.7.0) (Issue documented here: seleniumbase/SeleniumBase#2782)
 ```
 

@@ -25,6 +25,11 @@ auth_status = {
 auth_thread = None
 
 
+def redacted_exception(error: Exception) -> Exception:
+    """Keep the stack without including browser input or provider responses."""
+    return Exception(type(error).__name__).with_traceback(error.__traceback__)
+
+
 # Read region from options
 def get_region():
     """Get region from add-on options."""
@@ -94,8 +99,11 @@ def start_auth():
                     "message": "Login failed. Please try again.",
                     "token_file": None,
                 }
-        except Exception:
-            logger.exception("Authentication error")
+        except Exception as error:
+            logger.error(
+                "Authentication error",
+                exc_info=redacted_exception(error),
+            )
             auth_status = {
                 "status": "error",
                 "message": "An internal error occurred during authentication. Please try again.",
@@ -131,9 +139,9 @@ def send_text():
         subprocess.run(["xdotool", "type", "--", text], env=env, check=True)
 
         return jsonify({"status": "ok"})
-    except Exception as e:
-        logger.exception("Failed to send text")
-        return jsonify({"status": "error", "message": str(e)}), 500
+    except Exception as error:
+        logger.error("Failed to send text", exc_info=redacted_exception(error))
+        return jsonify({"status": "error", "message": "Failed to send text"}), 500
 
 
 @app.route("/local-ip")

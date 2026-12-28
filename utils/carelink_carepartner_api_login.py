@@ -28,7 +28,6 @@
 #  Dependencies:
 #
 #     This script needs the following additional Python packages:
-#     - curlify
 #     - OpenSSL
 #     - seleniumwire
 #
@@ -47,7 +46,6 @@ import uuid
 from http.client import HTTPConnection
 from time import sleep
 
-import curlify
 import OpenSSL
 import requests
 from seleniumwire import webdriver
@@ -227,11 +225,9 @@ def do_login_non_auth0(endpoint_config):
     captcha_url = providers["providers"][0]["provider"]["auth_url"]
 
     # step 3 captcha login and consent
-    print(f"captcha url: {captcha_url}")
-    captcha_code, captcha_sso_state = do_captcha(
+    captcha_code, _captcha_sso_state = do_captcha(
         captcha_url, sso_config["oauth"]["client"]["client_ids"][0]["redirect_uri"]
     )
-    print(f"sso state after captcha: {captcha_sso_state}")
 
     # step 4 registraton
     register_device_id = random_device_id()
@@ -273,10 +269,7 @@ def do_login_non_auth0(endpoint_config):
     )
     reg_req = requests.post(reg_url, headers=reg_headers, data=csr)
     if reg_req.status_code != 200:
-        print(f"\n\n{curlify.to_curl(reg_req.request)}")
-        raise CarelinkLoginError(
-            f"Could not register: {json.loads(reg_req.text)['error_description']}"
-        )
+        raise CarelinkLoginError(f"Could not register (HTTP {reg_req.status_code})")
 
     # TODO: step 5 token
     token_req_url = (
@@ -295,8 +288,9 @@ def do_login_non_auth0(endpoint_config):
         data=token_req_data,
     )
     if token_req.status_code != 200:
-        print(f"\n\n{curlify.to_curl(token_req.request)}")
-        raise CarelinkLoginError("Could not get token data")
+        raise CarelinkLoginError(
+            f"Could not get token data (HTTP {token_req.status_code})"
+        )
 
     token_data = json.loads(token_req.text)
     print("got token data from server")
@@ -337,14 +331,12 @@ def do_login_auth0(endpoint_config):
     }
     token_req = requests.post(token_req_url, data=token_req_data)
     if token_req.status_code != 200:
-        print(f"\n\n{curlify.to_curl(token_req.request)}")
-        print(token_req.text)
-        raise CarelinkLoginError("Could not get token data")
+        raise CarelinkLoginError(
+            f"Could not get token data (HTTP {token_req.status_code})"
+        )
 
     token_data = json.loads(token_req.text)
     print("got token data from server")
-
-    print(token_data)
 
     token_data["client_id"] = token_req_data["client_id"]
     del token_data["expires_in"]
@@ -413,11 +405,11 @@ def main(is_us_region):
         print("token data file already exists")
 
 
-# Parse command line
-parser = argparse.ArgumentParser()
-parser.add_argument(
-    "--us", help="Specify US region", default=False, action="store_true"
-)
-args = parser.parse_args()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--us", help="Specify US region", default=False, action="store_true"
+    )
+    args = parser.parse_args()
 
-main(args.us)
+    main(args.us)

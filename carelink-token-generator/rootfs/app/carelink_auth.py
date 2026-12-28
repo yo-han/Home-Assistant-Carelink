@@ -60,8 +60,8 @@ class CarelinkAuth:
 
             return False
 
-        except Exception:
-            logger.exception("Login failed")
+        except Exception as error:
+            logger.error("Login failed (%s)", type(error).__name__)
             raise
 
     def _resolve_endpoint_config(self):
@@ -208,7 +208,9 @@ class CarelinkAuth:
 
         token_resp = requests.post(token_req_url, data=token_req_data)
         if token_resp.status_code != 200:
-            raise CarelinkAuthError(f"Could not get token: {token_resp.text}")
+            raise CarelinkAuthError(
+                f"Could not get token (HTTP {token_resp.status_code})"
+            )
 
         token_data = token_resp.json()
         token_data["client_id"] = token_req_data["client_id"]
@@ -323,9 +325,7 @@ class CarelinkAuth:
         reg_resp = requests.post(reg_url, headers=reg_headers, data=csr)
 
         if reg_resp.status_code != 200:
-            raise CarelinkAuthError(
-                f"Could not register: {reg_resp.json().get('error_description', reg_resp.text)}"
-            )
+            raise CarelinkAuthError(f"Could not register (HTTP {reg_resp.status_code})")
 
         # Step 5: Get token
         token_req_url = (
@@ -347,7 +347,9 @@ class CarelinkAuth:
         )
 
         if token_resp.status_code != 200:
-            raise CarelinkAuthError("Could not get token data")
+            raise CarelinkAuthError(
+                f"Could not get token data (HTTP {token_resp.status_code})"
+            )
 
         token_data = token_resp.json()
         token_data["client_id"] = token_req_data["client_id"]
