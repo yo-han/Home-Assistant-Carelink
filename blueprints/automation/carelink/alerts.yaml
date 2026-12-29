@@ -1,0 +1,89 @@
+blueprint:
+  name: CareLink status changes and notifications
+  description: >
+    Select three entities from the same CareLink device. Add only the actions
+    you want. In a notification action, use {{ alert_message }} for a brief
+    message without names, readings or alarm details.
+  domain: automation
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    connection:
+      name: Connection
+      description: Choose the CareLink communication or range sensor to monitor.
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+              device_class: connectivity
+    suspension:
+      name: Pump suspended
+      description: Choose the Pump suspended binary sensor.
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+    notification:
+      name: Active Notification
+      description: Choose Active Notification. Last alarm also includes cleared alarms.
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: sensor
+              device_class: timestamp
+    on_lost:
+      name: Connection lost
+      default: []
+      selector:
+        action: {}
+    on_restored:
+      name: Connection restored
+      default: []
+      selector:
+        action: {}
+    on_suspended:
+      name: Pump suspended
+      default: []
+      selector:
+        action: {}
+    on_resumed:
+      name: Pump resumed
+      default: []
+      selector:
+        action: {}
+    on_notification:
+      name: New active notification
+      default: []
+      selector:
+        action: {}
+
+mode: queued
+triggers:
+  - trigger: carelink
+    type: alerts
+    connection: !input connection
+    suspension: !input suspension
+    notification: !input notification
+variables:
+  messages:
+    lost: CareLink connection lost.
+    restored: CareLink connection restored.
+    suspended: CareLink reports pump suspended.
+    resumed: CareLink reports pump resumed.
+    notification: New CareLink notification.
+  alert_message: "{{ messages[trigger.change] }}"
+actions:
+  - choose:
+      - conditions: '{{ trigger.change == "lost" }}'
+        sequence: !input on_lost
+      - conditions: '{{ trigger.change == "restored" }}'
+        sequence: !input on_restored
+      - conditions: '{{ trigger.change == "suspended" }}'
+        sequence: !input on_suspended
+      - conditions: '{{ trigger.change == "resumed" }}'
+        sequence: !input on_resumed
+      - conditions: '{{ trigger.change == "notification" }}'
+        sequence: !input on_notification

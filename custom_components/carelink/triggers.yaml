@@ -7,7 +7,9 @@ _:
         select:
           options:
             - readings
+            - alerts
     timestamp:
+      visible: {field: type, value: readings}
       required: true
       selector:
         entity:
@@ -16,6 +18,7 @@ _:
               domain: sensor
               device_class: timestamp
     delay:
+      visible: {field: type, value: readings}
       required: true
       selector:
         entity:
@@ -23,3 +26,29 @@ _:
             - integration: carelink
               domain: binary_sensor
               device_class: problem
+    connection:
+      visible: {field: type, value: alerts}
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+              device_class: connectivity
+    suspension:
+      visible: {field: type, value: alerts}
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+    notification:
+      visible: {field: type, value: alerts}
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: sensor
+              device_class: timestamp

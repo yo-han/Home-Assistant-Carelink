@@ -23,6 +23,8 @@ READING_DELAY_MINUTES = "reading_delay_minutes"
 DEFAULT_READING_DELAY_MINUTES = 15
 
 DATA_STALE_AFTER = timedelta(hours=2)
+NOTIFICATION_SIGNAL = "carelink_notification_{}"
+NOTIFICATION_ACTIVE = "notification_active"
 
 SENSOR_KEY_LASTSG_MMOL = "last_sg_mmol"
 SENSOR_KEY_LASTSG_MGDL = "last_sg_mgdl"
