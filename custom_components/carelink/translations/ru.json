@@ -45,6 +45,14 @@
             },
             "reading_delayed": {
                 "name": "Задержка измерения"
+            },
+            "temp_target": {
+                "name": "Временная цель активна",
+                "state_attributes": {
+                    "time_remaining": {
+                        "name": "Оставшееся время (минуты)"
+                    }
+                }
             }
         }
     }

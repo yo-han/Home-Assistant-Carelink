@@ -86,6 +86,8 @@ BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE = "binary_sensor_conduit_pump_in_range"
 BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE = "binary_sensor_conduit_sensor_in_range"
 PUMP_SUSPENDED = "pump_suspended"
 READING_DELAYED = "reading_delayed"
+TEMP_TARGET = "temp_target"
+TEMP_TARGET_REMAINING = "temp_target_remaining"
 
 DEVICE_PUMP_SERIAL = "pump serial"
 DEVICE_PUMP_NAME = "pump name"
@@ -347,6 +349,13 @@ PUMP_SUSPENDED_SENSOR = BinarySensorEntityDescription(
     has_entity_name=True,
     translation_key=PUMP_SUSPENDED,
     icon="mdi:pause-circle-outline",
+)
+
+TEMP_TARGET_SENSOR = BinarySensorEntityDescription(
+    key=TEMP_TARGET,
+    has_entity_name=True,
+    translation_key=TEMP_TARGET,
+    icon="mdi:run",
 )
 
 READING_DELAY_SENSOR = BinarySensorEntityDescription(

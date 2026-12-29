@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 import math
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from heapq import nlargest
 from zoneinfo import ZoneInfo
 
+from homeassistant.util import dt as dt_util
 from homeassistant.util.dt import DEFAULT_TIME_ZONE
 
 from . import const
@@ -31,6 +32,23 @@ _MINIMED_780G_MODELS = (
     "MMT-1886XCF",
     "MMT-1886XCY",
 )
+
+# Other types in CareLinkJavaClient's PumpBannerState.java (see PR #158).
+# An unrecognised banner cannot confirm that exercise mode is off.
+_OTHER_PUMP_BANNERS = {
+    "DUAL_BOLUS",
+    "SQUARE_BOLUS",
+    "LOAD_RESERVOIR",
+    "SUSPENDED_ON_LOW",
+    "SUSPENDED_BEFORE_LOW",
+    "DELIVERY_SUSPEND",
+    "BG_REQUIRED",
+    "PROCESSING_BG",
+    "WAIT_TO_ENTER_BG",
+    "TEMP_BASAL",
+    "NO_DELIVERY",
+    "CALIBRATION_REQUIRED",
+}
 
 _FIELDS = {
     const.SENSOR_KEY_PUMP_BATTERY_LEVEL: "pumpBatteryLevelPercent",
@@ -150,6 +168,37 @@ def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | Non
             raw.get("gstBatteryLevel")
         )
     return levels
+
+
+def get_temp_target(
+    banners: object, reported: datetime | None, now_utc: datetime
+) -> tuple[bool | None, int | None]:
+    """Read the current pump banner, adapted from @ultrasecreth's PR #158."""
+    if not isinstance(banners, list) or reported is None:
+        return None, None
+    # CareLink wall times can be ambiguous or nonexistent during a clock change.
+    if reported.replace(fold=0).utcoffset() != reported.replace(fold=1).utcoffset():
+        return None, None
+    age = now_utc - reported
+    if age < timedelta(0):
+        return None, None
+
+    complete = True
+    for banner in banners:
+        kind = banner.get("type") if isinstance(banner, dict) else None
+        if kind != "TEMP_TARGET":
+            if not isinstance(kind, str) or kind not in _OTHER_PUMP_BANNERS:
+                complete = False
+            continue
+        minutes = banner.get("timeRemaining")
+        if type(minutes) is not int or minutes < 0:
+            return True, None
+        # A cached banner cannot extend the target or confirm its cancellation.
+        remaining = minutes - age // timedelta(minutes=1)
+        if remaining <= 0:
+            return None, None
+        return True, remaining
+    return (False if complete else None), None
 
 
 def _mmol(mgdl: float) -> float:
@@ -307,6 +356,11 @@ def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
         data[const.SENSOR_KEY_UPDATE_TIMESTAMP] = convert_date_to_isodate(
             last_update
         ).replace(tzinfo=timezone)
+    data[const.TEMP_TARGET], data[const.TEMP_TARGET_REMAINING] = get_temp_target(
+        raw.get("pumpBannerState"),
+        data.get(const.SENSOR_KEY_UPDATE_TIMESTAMP),
+        dt_util.utcnow(),
+    )
     therapy = raw.get("therapyAlgorithmState") or {}
     data[const.SENSOR_KEY_ACTIVE_BASAL_PATTERN] = therapy.get("autoModeShieldState")
     data.update(_glucose(raw, timezone))

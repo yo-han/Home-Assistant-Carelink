@@ -45,6 +45,14 @@
             },
             "reading_delayed": {
                 "name": "Meting vertraagd"
+            },
+            "temp_target": {
+                "name": "Tijdelijke streefwaarde actief",
+                "state_attributes": {
+                    "time_remaining": {
+                        "name": "Resterende tijd (minuten)"
+                    }
+                }
             }
         }
     }
