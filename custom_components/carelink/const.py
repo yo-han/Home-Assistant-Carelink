@@ -157,16 +157,12 @@ SENSORS = (
     SensorEntityDescription(
         key=SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
         name="Conduit battery level",
-        native_unit_of_measurement=PERCENT,
-        state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:battery",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_SENSOR_BATTERY_LEVEL,
         name="Sensor battery level",
-        native_unit_of_measurement=PERCENT,
-        state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:battery",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),

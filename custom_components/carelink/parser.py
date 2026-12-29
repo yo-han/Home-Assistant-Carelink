@@ -16,10 +16,24 @@ from .api import redacted_exception
 
 _LOGGER = logging.getLogger(__name__)
 
+# The NGP family also includes other pumps. See "Battery triggers" in README.md.
+_MINIMED_780G_MODELS = (
+    "MMT-1884",
+    "MMT-1884XCF",
+    "MMT-1884XCU",
+    "MMT-1884XCY",
+    "MMT-1885",
+    "MMT-1885XCE",
+    "MMT-1885XCF",
+    "MMT-1885XCY",
+    "MMT-1886",
+    "MMT-1886XCE",
+    "MMT-1886XCF",
+    "MMT-1886XCY",
+)
+
 _FIELDS = {
     const.SENSOR_KEY_PUMP_BATTERY_LEVEL: "pumpBatteryLevelPercent",
-    const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: "conduitBatteryLevel",
-    const.SENSOR_KEY_SENSOR_BATTERY_LEVEL: "gstBatteryLevel",
     const.SENSOR_KEY_SENSOR_DURATION_HOURS: "sensorDurationHours",
     const.SENSOR_KEY_SENSOR_DURATION_MINUTES: "sensorDurationMinutes",
     const.SENSOR_KEY_RESERVOIR_LEVEL: "reservoirLevelPercent",
@@ -111,6 +125,30 @@ def latest_readings(sgs: list) -> list[dict]:
             "CareLink sg data could not be tracked", exc_info=redacted_exception(error)
         )
         return []
+
+
+def _battery_percent(value: object) -> int | float | None:
+    """Keep real zeroes and reject status codes, booleans and malformed values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if 0 <= value <= 100 else None
+
+
+def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | None]:
+    """Omit unsupported sources. A known source with no reading keeps its key."""
+    if raw.get("medicalDeviceFamily") != "NGP" or model not in _MINIMED_780G_MODELS:
+        return {}
+    levels = {
+        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: _battery_percent(
+            raw.get("conduitBatteryLevel")
+        )
+    }
+    cgm = raw.get("cgmInfo")
+    if isinstance(cgm, dict) and cgm.get("sensorType") == "DURABLE":
+        levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = _battery_percent(
+            raw.get("gstBatteryLevel")
+        )
+    return levels
 
 
 def _mmol(mgdl: float) -> float:
@@ -259,6 +297,10 @@ def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
     device = raw.get("medicalDeviceInformation")
     if device is not None:
         data.update({key: device.get(field) for key, field in _DEVICE_FIELDS.items()})
+    model = data.get(const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER)
+    if model is None:
+        model = data[const.DEVICE_PUMP_MODEL]
+    data.update(_battery_levels(raw, model))
 
     if last_update := raw.get("lastConduitDateTime"):
         data[const.SENSOR_KEY_UPDATE_TIMESTAMP] = convert_date_to_isodate(

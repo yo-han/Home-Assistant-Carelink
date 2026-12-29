@@ -4,7 +4,7 @@ See glucose readings, trends and pump data from [Medtronic CareLink](https://car
 
 <!-- ha-marketplace:exclude-start -->
 
-[Installation](#installation) · [Docker and Python](#other-ways-to-get-login-data) · [Nightscout](#nightscout) · [Supported devices](#supported-devices) · [Dashboard card](#dashboard-card)
+[Installation](#installation) · [Docker and Python](#other-ways-to-get-login-data) · [Nightscout](#nightscout) · [Supported devices](#supported-devices) · [Battery triggers](#battery-triggers) · [Dashboard card](#dashboard-card)
 
 <!-- ha-marketplace:exclude-end -->
 
@@ -139,6 +139,21 @@ Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `io
 - [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
+
+### Battery triggers
+
+In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). For example, **Below 20%** fires when a level drops from 20% to 19%. **Pump battery level** works as before.
+
+Two more entities support this trigger when CareLink identifies a MiniMed 780G. The integration checks the `NGP` family and a [known 780G model number](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Models/DeviceModelMap.vb#L105-L116) in `medicalDeviceInformation.modelNumber` or, on older responses, `pumpModelNumber`.
+
+| Entity | What it measures | Evidence for the percentage |
+| --- | --- | --- |
+| Conduit battery level | The phone running MiniMed Mobile | [Pumpkin’s 780G data format](https://github.com/biscuitj/pumpkin/blob/cb43232f71526755af8af57cf2b7f0410b13d572/docs/DATA-SCHEMA.md#L40-L51) and [phone battery mapping](https://github.com/biscuitj/pumpkin/blob/cb43232f71526755af8af57cf2b7f0410b13d572/bridge/src/carelink-data.js#L308-L312) identify `conduitBatteryLevel` as a percentage. |
+| Sensor battery level | The rechargeable transmitter, such as Guardian 4 | [Nocturne’s Guardian 4 report](https://github.com/nightscout/nocturne/issues/3578) identifies `gstBatteryLevel` as a percentage. The [CareLink desktop client](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1TransmitterBatteryHelper.vb#L9-L38) uses it for `cgmInfo.sensorType` equal to `DURABLE`. |
+
+**Upgrading an existing installation?** All entity IDs stay the same. If the device or encoding is unconfirmed, the affected entity now shows `unknown` and has no percentage unit or battery trigger. This includes the transmitter battery on disposable sensors. The checks rely on public implementations and device reports. Other models may use different encodings.
+
+A missing or invalid level, including [status codes such as −1 and 255](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L603-L607), shows as `unknown`. An actual 0% reading stays at 0%.
 
 ## Dashboard card
 
