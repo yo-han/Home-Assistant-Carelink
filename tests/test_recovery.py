@@ -1477,6 +1477,19 @@ async def test_saved_grant_rejected(
     [
         httpx.ReadTimeout("offline"),
         httpx.Response(503, json={"error": "invalid_grant"}),
+        *(
+            httpx.Response(
+                400,
+                headers={"content-type": "application/json"},
+                content=body,
+            )
+            for body in (
+                b'{"error":"temporarily_unavailable","error":"invalid_grant"}',
+                b'{"error":"invalid_grant","value":NaN}',
+                b'{"error":"invalid_grant","value":Infinity}',
+                b'{"error":"invalid_grant","value":-Infinity}',
+            )
+        ),
         httpx.Response(400, json=["invalid_grant"]),
         httpx.Response(400, json={"error": "invalid_grant", "error_description": []}),
         httpx.Response(400, json={"error": "invalid_grant", "error_uri": {}}),
@@ -1507,6 +1520,32 @@ async def test_ambiguous_refresh_error_keeps_retrying(
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data["last_sg_mgdl"] == 120
+
+
+@pytest.mark.parametrize("redirect", [301, 302, 303, 307, 308])
+async def test_reauth_requires_a_refresh_post(
+    coordinator, service, token_clock, redirect
+):
+    """Only a rejection of the actual grant exchange can require a new login."""
+    _, responses, requests = service
+    token_clock(0)
+    good = responses["/token"]
+    responses["/token"] = httpx.Response(redirect, headers={"Location": "/redirected"})
+    responses["/redirected"] = httpx.Response(400, json={"error": "invalid_grant"})
+    preserved = redirect in (307, 308)
+    with pytest.raises(ConfigEntryAuthFailed if preserved else ConfigEntryNotReady):
+        await coordinator.async_config_entry_first_refresh()
+    assert requests[-1][0] == "/redirected"
+    target = requests[-1][1]
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    if preserved:
+        assert target.method == "POST"
+        assert target.content == requests[-2][1].content
+    else:
+        assert target.method == "GET" and not target.content
+        responses["/token"] = good
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
 
 
 @pytest.mark.parametrize(

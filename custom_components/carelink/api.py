@@ -129,11 +129,26 @@ def _invalid_grant(response):
     media_type = response.headers.get("content-type", "").partition(";")[0]
     if (
         response.status_code not in (400, 403)
+        or response.request.method != "POST"
         or media_type.strip().lower() != "application/json"
     ):
         return False
+
+    # Python's decoder accepts duplicate keys and non-JSON numbers by default.
+    # An ambiguous response must never interrupt automatic recovery.
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate response field")
+        return fields
+
+    def reject_constant(_):
+        raise ValueError("Invalid response number")
+
     try:
-        error = response.json()
+        error = response.json(
+            object_pairs_hook=unique_fields, parse_constant=reject_constant
+        )
     except (ValueError, RecursionError):
         return False
     return (
