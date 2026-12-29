@@ -130,29 +130,54 @@ async def test_ambiguous_model_does_not_hide_delayed_notification(tmp_path):
         assert [e["change"] for e in calls] == ["notification"]
 
 
-@pytest.mark.parametrize("replacement", [False, True])
-async def test_alarm_confirmed_after_conflicting_models(tmp_path, replacement):
-    async with alerts(tmp_path, snapshot(-10, **pump())) as (hass, entry, poll, calls):
+@pytest.mark.parametrize(
+    ("initial", "interim", "final", "switched"),
+    [
+        (
+            pump(),
+            pump(medicalDeviceInformation={"modelNumber": "other"}),
+            pump(),
+            False,
+        ),
+        (
+            pump(),
+            pump(medicalDeviceInformation={"modelNumber": "other"}),
+            pump(pumpModelNumber="MMT-8062"),
+            True,
+        ),
+        (guardian(), {}, guardian(), False),
+        (guardian(), {"medicalDeviceFamily": None}, guardian(), False),
+        (guardian(), {"pumpModelNumber": "MMT-1884"}, guardian(), True),
+        ({"pumpModelNumber": "MMT-1884"}, {}, guardian(), True),
+    ],
+)
+async def test_alarm_confirmation_across_partial_reports(
+    tmp_path, initial, interim, final, switched
+):
+    async with alerts(tmp_path, snapshot(-10, **initial)) as (hass, entry, poll, calls):
         pending = snapshot(
-            -8, "one", **pump(), notificationHistory={"clearedNotifications": []}
+            -8, "one", **initial, notificationHistory={"clearedNotifications": []}
         )
         await poll(pending)
-        conflicting = pump(medicalDeviceInformation={"modelNumber": "other"})
-        await poll(snapshot(-7, **conflicting, pumpSuspended=True))
+        gap = snapshot(-7, **interim)
+        if "pumpModelNumber" in interim:
+            gap["pumpSuspended"] = True
+        else:
+            del gap["pumpSuspended"]
+        await poll(gap)
         assert not calls
-        device = pump(pumpModelNumber="MMT-8062") if replacement else pump()
         for minute in (-6, -5):
             confirmed = snapshot(
                 -8,
                 "one",
-                **device,
+                **final,
                 lastConduitDateTime=snapshot(minute)["lastConduitDateTime"],
             )
             await poll(confirmed)
         support = state(hass, entry, MODEL).attributes[SUPPORT]
-        assert [e["change"] for e in calls] == ([] if replacement else ["notification"])
+        assert [e["change"] for e in calls] == ([] if switched else ["notification"])
         assert support["active_notification"] == (
-            "undetermined" if replacement else "supported"
+            "undetermined" if switched else "supported"
         )
 
 

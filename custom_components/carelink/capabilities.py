@@ -60,6 +60,12 @@ def _device_combination(raw: dict, data: dict) -> dict[str, str] | None:
     ):
         return None
     fields = {"family": family, "model": model, "sensor": sensor_type(raw)}
+    # A model alone identifies a pump. A report without either field cannot
+    # establish a switch to or from a standalone sensor.
+    if data.get(SENSOR_ONLY):
+        fields["kind"] = "standalone"
+    elif model is not None:
+        fields["kind"] = "pump"
     return {k: v for k, v in fields.items() if isinstance(v, str) and v}
 
 
@@ -78,8 +84,7 @@ class FeatureTracker:
         reset = self._ambiguous or source is None
         self._ambiguous = source is None
         if source is not None:
-            standalone = source.get("family") == "GUARDIAN"
-            if standalone != (self._source.get("family") == "GUARDIAN") or any(
+            if any(
                 self._source.get(key, value) != value for key, value in source.items()
             ):
                 self._previous_device_update = self._latest
