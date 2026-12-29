@@ -289,9 +289,12 @@ def nightscout(mock_nightscout_uploader):
         (105.5, "TIME_REMAINING_CHANGE_RESERVOIR", "105.500"),
         ("105.50", "105.50", 105.5),
         (910.25, "Unknown", "910.250"),
+        ([SAMPLE], f"['{SAMPLE}']", [SAMPLE]),
+        ({"detail": SAMPLE}, f"{{'detail': '{SAMPLE}'}}", {"detail": SAMPLE}),
     ],
 )
-async def test_alarm_upgrade(tmp_path, nightscout, code, previous, repeat):
+async def test_alarm_upgrade(tmp_path, nightscout, code, previous, repeat, caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.carelink")
     upload, sent, _ = nightscout
     stamp = "2024-01-15T12:00:00+00:00"
     path, saved = previous_upload(tmp_path, stamp, previous)
@@ -305,6 +308,8 @@ async def test_alarm_upgrade(tmp_path, nightscout, code, previous, repeat):
     alarm["dateTime"] = "2024-01-15T12:00:01+00:00"
     assert await upload([alarm]) == "success"
     assert sent == [note(alarm["dateTime"], "Unknown")]
+    assert SAMPLE not in path.read_text()
+    assert SAMPLE not in caplog.text
 
 
 @pytest.mark.parametrize("reverse", [False, True])

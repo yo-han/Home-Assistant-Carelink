@@ -394,11 +394,12 @@ class NightscoutUploader:
 
     def _previous_note(self, code):
         """Reproduce only the pre-upgrade cache key. Never send this label."""
-        if type(code) not in (int, float, str):
+        if type(code) not in (int, float, str, list, dict):
             return "Unknown"
         try:
             return self.__getNote(alarm_message(int(code), unknown="Unknown"))
-        except (ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError):
+            # The old uploader also used the text of nonempty lists and objects.
             return self.__getNote(str(code)) if code else "Unknown"
 
     def _notification_entries(self, history, tz, kind):
