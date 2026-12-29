@@ -44,7 +44,7 @@ from .const import (
 from .entity import async_migrate_entity_ids
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone, update_temp_target
-from .people import person_scope
+from .people import person_scope, redirect_check
 
 _HAS_RETRY_AFTER = "retry_after" in inspect.signature(UpdateFailed).parameters
 _UNREACHABLE = getattr(update_coordinator, "UpdateFailedUnreachable", UpdateFailed)
@@ -89,7 +89,7 @@ def repair_id(kind: str, entry_id: str) -> str:
 
 
 def _create_uploader(
-    hass: HomeAssistant, person: Mapping[str, Any], scope: str, *, allow_redirects: bool
+    hass: HomeAssistant, person: Mapping[str, Any], scope: str, entry: ConfigEntry
 ) -> NightscoutUploader | None:
     """Check only the destination confirmed for this selection."""
     issue = repair_id("nightscout", scope)
@@ -111,7 +111,7 @@ def _create_uploader(
             person["nightscout_api"],
             config_path=hass.config.path(),
             entry_id=scope,
-            allow_redirects=allow_redirects,
+            redirect_allowed=redirect_check(entry),
         )
     return None
 
@@ -145,9 +145,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         selections = config.get(PEOPLE, {"1": config})
         for number, person in selections.items():
             scope = person_scope(entry.entry_id, number)
-            uploader = _create_uploader(
-                hass, person, scope, allow_redirects=PEOPLE not in config
-            )
+            uploader = _create_uploader(hass, person, scope, entry)
             if uploader:
                 entry_data[UPLOADER][number] = uploader
             coordinator = CarelinkCoordinator(

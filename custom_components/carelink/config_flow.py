@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,13 @@ from .const import (
 )
 from .entity import async_remove_person
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
-from .people import PERSON_FIELDS, person_scope, selected_people, updated_settings
+from .people import (
+    PERSON_FIELDS,
+    person_scope,
+    redirect_check,
+    selected_people,
+    updated_settings,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -137,7 +144,7 @@ async def validate_input(
 
 
 async def validate_nightscout(
-    url: str, secret: str, *, allow_redirects: bool = True
+    url: str, secret: str, *, redirect_allowed: Callable[[], bool] | None = None
 ) -> str | None:
     """Validate both submitted values before contacting the chosen server."""
     try:
@@ -153,7 +160,7 @@ async def validate_nightscout(
         or any(c.isspace() or c in "\\?#" for c in url)
     ):
         return "invalid_nightscout"
-    uploader = NightscoutUploader(url, secret, allow_redirects=allow_redirects)
+    uploader = NightscoutUploader(url, secret, redirect_allowed=redirect_allowed)
     try:
         if await uploader.reachServer():
             return None
@@ -563,12 +570,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 error = "confirm_nightscout"
             else:
                 # Even paths on one host may belong to different people.
-                # Keep direct URLs mandatory after removing a selection, too.
-                multiple = PEOPLE in (self._original or {}) or (
+                adding_person = (
                     self._number is not None and "patient_key" in self._pending
                 )
                 error = await validate_nightscout(
-                    url, secret, allow_redirects=not multiple
+                    url,
+                    secret,
+                    redirect_allowed=redirect_check(
+                        self._entry, adding_person=adding_person
+                    ),
                 )
             if not error:
                 self._pending.update(nightscout_url=url, nightscout_api=secret)

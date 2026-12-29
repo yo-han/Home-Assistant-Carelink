@@ -652,6 +652,75 @@ async def test_original_single_person_redirect(tmp_path, household):
         ]
 
 
+@pytest.mark.parametrize("operation", ["upload", "validate"])
+@pytest.mark.parametrize("hop", [1, 2])
+async def test_redirect_while_adding_a_person(
+    tmp_path, household, monkeypatch, operation, hop
+):
+    """Recheck the selection after each delayed HTTP response."""
+    async with running_blueprint(tmp_path, "readings", SOURCES) as hass:
+        entry = await install(hass)
+        gate, resume = asyncio.Event(), asyncio.Event()
+        outgoing = []
+        path = "/Family/api/v1/devicestatus"
+        if operation == "validate":
+            path += ".json"
+        target = path.replace("/Family/", "/family/")
+        intermediate = "/Family/next"
+
+        async def hold(request):
+            current = request.url.path
+            outgoing.append((current, request.headers["api-secret"]))
+            if current == path and hop == 2:
+                return httpx.Response(307, headers={"Location": intermediate})
+            if current in (path, intermediate) and not gate.is_set():
+                gate.set()
+                await resume.wait()
+                return httpx.Response(307, headers={"Location": target})
+            return httpx.Response(200, json={})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(hold)) as http:
+
+            async def uploader_client(self):
+                return http
+
+            monkeypatch.setattr(NightscoutUploader, "async_client", uploader_client)
+            if operation == "upload":
+                ongoing = hass.data["carelink"][entry.entry_id]["people"][
+                    "1"
+                ].async_refresh()
+            else:
+                change = await manage(hass, entry, "configure_person")
+                change = await submit(hass, change, {"enable_nightscout": True})
+                ongoing = submit(hass, change, DESTINATIONS[FIRST])
+            screen = await manage(hass, entry, "add_person")
+            screen = await submit(
+                hass,
+                screen,
+                {"patient_key": api.patient_key(SECOND), "enable_nightscout": True},
+            )
+            async with asyncio.timeout(10):
+                pending = asyncio.create_task(ongoing)
+                await gate.wait()
+                selection = asyncio.create_task(
+                    submit(hass, screen, DESTINATIONS[SECOND])
+                )
+                while "people" not in entry.data:
+                    await asyncio.sleep(0)
+                resume.set()
+                _, result = await asyncio.gather(pending, selection)
+                assert result["reason"] == "reconfigure_successful"
+                await hass.async_block_till_done()
+
+        first_secret = hashlib.sha512(
+            DESTINATIONS[FIRST]["nightscout_api"].encode()
+        ).hexdigest()
+        assert outgoing[0] == (path, first_secret)
+        if hop == 2:
+            assert outgoing[1] == (intermediate, first_secret)
+        assert (target, first_secret) not in outgoing
+
+
 async def test_setup_identical_records_and_removal_during_upload(
     tmp_path, household, monkeypatch
 ):

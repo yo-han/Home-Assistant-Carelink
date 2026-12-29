@@ -86,11 +86,11 @@ class NightscoutUploader:
         config_path=None,
         entry_id=None,
         *,
-        allow_redirects=True,
+        redirect_allowed=None,
     ):
 
         # Nightscout info
-        self.allow_redirects = allow_redirects
+        self.redirect_allowed = redirect_allowed
         self.__nightscout_url = nightscout_url
         self.__hashedSecret = hashlib.sha512(
             nightscout_secret.encode("utf-8")
@@ -216,7 +216,7 @@ class NightscoutUploader:
             url,
             headers,
             params,
-            allow_redirects=self.allow_redirects,
+            redirect_allowed=self.redirect_allowed,
         )
 
     async def post_async(self, url, headers, data=None, params=None):
@@ -227,7 +227,7 @@ class NightscoutUploader:
             url,
             headers,
             params,
-            allow_redirects=self.allow_redirects,
+            redirect_allowed=self.redirect_allowed,
             content=data,
         )
 

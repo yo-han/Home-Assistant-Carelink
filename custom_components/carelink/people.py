@@ -1,7 +1,9 @@
 """One CareLink login, with a permanent local number for each selection."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
 
 from .api import patient_key
 from .const import PEOPLE
@@ -12,6 +14,21 @@ UPLOAD_FIELDS = (
     "nightscout_path_confirmed",
 )
 PERSON_FIELDS = ("patientId", "patient_key", *UPLOAD_FIELDS)
+
+
+def redirect_check(
+    entry: ConfigEntry | None, *, adding_person: bool = False
+) -> Callable[[], bool]:
+    """Permit redirects only for an unchanged single-person configuration."""
+    original = entry.data if entry is not None else None
+
+    def allowed() -> bool:
+        # A reconfiguration can finish while the server is responding.
+        if adding_person:
+            return False
+        return entry is None or (entry.data is original and PEOPLE not in entry.data)
+
+    return allowed
 
 
 def selected_people(config: Mapping[str, Any]) -> dict[str, dict]:

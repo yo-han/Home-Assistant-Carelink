@@ -223,7 +223,7 @@ _refreshes = {}
 
 
 async def same_origin_request(
-    client, method, url, headers, params, *, allow_redirects=True, **body
+    client, method, url, headers, params, *, redirect_allowed=None, **body
 ):
     """Check each destination before following HTTPX's prepared redirect."""
     origin = httpx.URL(url)
@@ -236,12 +236,11 @@ async def same_origin_request(
         follow_redirects=False,
         timeout=30,
     )
-    if not allow_redirects:
-        return response
     for _ in range(client.max_redirects):
         if (
             response.status_code not in (301, 302, 303, 307, 308)
             or not response.next_request
+            or (redirect_allowed is not None and not redirect_allowed())
         ):
             return response
         target = response.next_request.url
