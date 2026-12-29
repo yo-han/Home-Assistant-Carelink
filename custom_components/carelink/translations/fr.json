@@ -10,6 +10,15 @@
           "manual": "Saisir les données de connexion"
         }
       },
+      "reauth_confirm": {
+        "title": "Rétablir l’accès à CareLink",
+        "description": "CareLink a refusé les identifiants enregistrés. Générez de nouveaux identifiants pour le même compte. Vos capteurs, votre historique et vos paramètres Nightscout seront conservés.",
+        "menu_options": {
+          "shared": "Utiliser le fichier du Token Generator",
+          "upload": "Importer logindata.json",
+          "manual": "Saisir les données de connexion"
+        }
+      },
       "shared": {
         "title": "Utiliser le fichier du Token Generator",
         "description": "Continuez dès que le Token Generator a enregistré /config/carelink_logindata.json. Vous pourrez relancer la vérification après avoir remplacé le fichier.",
@@ -79,12 +88,14 @@
       "unknown": "La configuration a échoué. Réessayez ou consultez les journaux de Home Assistant.",
       "no_active_links": "Aucun lien actif. Activez un lien dans CareLink, puis réessayez.",
       "link_unavailable": "CareLink n’a pas pu vérifier le lien choisi. Rétablissez-le dans CareLink et réessayez.",
-      "confirm_nightscout": "Saisissez l’URL exacte de Nightscout et le secret de l’API pour confirmer cette destination."
+      "confirm_nightscout": "Saisissez l’URL exacte de Nightscout et le secret de l’API pour confirmer cette destination.",
+      "wrong_account": "Ces identifiants ne correspondent pas au compte CareLink enregistré. Générez des identifiants pour le compte d’origine et réessayez."
     },
     "abort": {
       "already_configured": "L'appareil est déjà configuré",
       "reconfigure_successful": "L'intégration a été reconfigurée avec succès.",
-      "selection_changed": "Le choix a changé. Ouvrez à nouveau Reconfigurer pour vérifier cette entrée."
+      "selection_changed": "Le choix a changé. Ouvrez à nouveau Reconfigurer pour vérifier cette entrée.",
+      "reauth_successful": "L’accès à CareLink est rétabli. Home Assistant va reprendre les mises à jour."
     }
   },
   "entity": {

@@ -28,6 +28,7 @@ from . import close_client, create_client
 from .api import (
     LEGACY_AUTH_FILE,
     SHARED_AUTH_FILE,
+    CarelinkAuthRejected,
     CarelinkLinkUnavailable,
     CarelinkUnavailable,
     login_fields,
@@ -98,11 +99,21 @@ async def validate_input(
     hass: HomeAssistant, data: dict[str, Any], entry_id: str | None = None
 ) -> dict[str, str]:
     """Validate a candidate in isolation. Never rotate a running client's tokens."""
-    if entry_id is not None and entry_id in hass.data.get(DOMAIN, {}):
+    replacement = entry_id is not None and "login_data" in data
+    if (
+        not replacement
+        and entry_id is not None
+        and entry_id in hass.data.get(DOMAIN, {})
+    ):
         return {}
     client = create_client(data, hass.config.path(), entry_id)
     try:
-        if not await client.login():
+        if replacement:
+            if not await client.matches_saved_account():
+                raise WrongAccount
+            if not await client.login(renew=True):
+                raise InvalidAuth
+        elif not await client.login():
             raise InvalidAuth
         if "login_data" in data:
             # The provider may have rotated an expired token during validation.
@@ -153,12 +164,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._pending: dict[str, Any] = {}
         self._choices: dict[str, str] = {}
         self._entry: config_entries.ConfigEntry | None = None
+        self._reauth_data = None
 
     @callback
     def async_remove(self) -> None:
         """Release candidate data on cancellation or completion."""
         self._pending = {}
         self._choices = {}
+        self._reauth_data = None
         super().async_remove()
 
     async def _validate(
@@ -172,7 +185,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return {"base": "no_active_links"}
         except (CarelinkUnavailable, httpx.HTTPError, TimeoutError):
             return {"base": "cannot_connect"}
-        except InvalidAuth:
+        except WrongAccount:
+            return {"base": "wrong_account"}
+        except (InvalidAuth, CarelinkAuthRejected):
             return {"base": "invalid_auth"}
         except Exception as error:
             _LOGGER.error(
@@ -185,6 +200,35 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Select a login method before asking for credentials."""
         return self.async_show_menu(
             step_id="user", menu_options=["shared", "upload", "manual"]
+        )
+
+    async def async_step_reauth(self, entry_data) -> FlowResult:
+        """Use the entry HA linked to this repair. Never prefill its credentials."""
+        self._entry = self._get_reauth_entry()
+        self._reauth_data = self._entry.data
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None) -> FlowResult:
+        """Ask for new credentials without changing polling or upload settings."""
+        return self.async_show_menu(
+            step_id="reauth_confirm", menu_options=["shared", "upload", "manual"]
+        )
+
+    async def _finish_reauth(self, candidate: dict) -> FlowResult:
+        """Hand off verified credentials through the normal atomic setup path."""
+        # The user can cancel or another flow can change the entry during login.
+        if self._entry.data is not self._reauth_data:
+            self._choices = {}
+            self._pending = {}
+            return self.async_abort(reason="selection_changed")
+        if self._choices:
+            # Legacy entries need confirmation even for a single link.
+            self._pending = candidate
+            return await self.async_step_person()
+        self._reauth_data = None
+        data = {k: v for k, v in self._entry.data.items() if k not in _MANUAL_KEYS}
+        return self.async_update_reload_and_abort(
+            self._entry, data={**data, **candidate}
         )
 
     async def async_step_shared(self, user_input=None) -> FlowResult:
@@ -236,8 +280,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             else:
                 data = {"login_source": source, "login_data": credentials}
-                errors = await self._validate(data)
+                entry = self._entry
+                if entry:
+                    for key in ("patientId", "patient_key"):
+                        if key in entry.data:
+                            data[key] = entry.data[key]
+                errors = await self._validate(data, entry.entry_id if entry else None)
                 if not errors:
+                    if entry:
+                        return await self._finish_reauth(data)
                     self._pending = data
                     if len(self._choices) > 1:
                         return await self.async_step_person()
@@ -264,14 +315,17 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors = {"base": "link_unavailable"}
             else:
                 entry = self._entry
+                reauth = self.context.get("source") == config_entries.SOURCE_REAUTH
                 candidate = {
-                    **(entry.data if entry else self._pending),
+                    **(entry.data if entry and not reauth else self._pending),
                     "patient_key": key,
                 }
                 errors = await self._validate(
-                    candidate, entry.entry_id if entry else None
+                    candidate, entry.entry_id if entry and not reauth else None
                 )
                 if not errors:
+                    if reauth:
+                        return await self._finish_reauth(candidate)
                     if entry:
                         self._pending["patient_key"] = key
                         return await self.async_step_reconfigure()
@@ -384,6 +438,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data.pop("nightscout_url", None)
             data.pop("nightscout_api", None)
         return self.async_update_reload_and_abort(self._entry, data=data)
+
+
+class WrongAccount(HomeAssistantError):
+    """The replacement does not match the saved CareLink account."""
 
 
 class InvalidAuth(HomeAssistantError):

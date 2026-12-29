@@ -1,5 +1,6 @@
 """Exercise login and polling with real HA coordination and simulated HTTP."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -11,7 +12,7 @@ import httpx
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -74,6 +75,8 @@ async def service(tmp_path, mock_token_data, mock_recent_data):
             result = result(request)
         if isinstance(result, Exception):
             raise result
+        if isinstance(result, httpx.Response):
+            return result
         if isinstance(result, int):
             return httpx.Response(result)
         return httpx.Response(200, json=result)
@@ -1425,3 +1428,513 @@ async def test_restart_and_entry_removal_clear_only_the_saved_selection(
     assert not private.exists()
     assert key not in store.read_text()
     assert (tmp_path / "carelink_logindata.json").exists()
+
+
+@pytest.mark.parametrize("status", [400, 403])
+@pytest.mark.parametrize("setup", [True, False])
+async def test_saved_grant_rejected(
+    coordinator, service, token_clock, setup, status, caplog
+):
+    """Only OAuth rejection of a refresh grant can start a repair."""
+    caplog.set_level(logging.DEBUG)
+    _, responses, requests = service
+    if setup:
+        token_clock(0)
+    else:
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        coordinator.uploader.send_recent_data.reset_mock()
+        responses["/display/message"] = 401
+    marker = "denied-187@example.invalid"
+    responses["/token"] = httpx.Response(
+        status, json={"error": "invalid_grant", "error_description": marker}
+    )
+    if setup:
+        with pytest.raises(ConfigEntryAuthFailed):
+            await coordinator.async_config_entry_first_refresh()
+    else:
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert isinstance(coordinator.last_exception, ConfigEntryAuthFailed)
+        entry = coordinator.config_entry
+        assert (
+            entry.async_start_reauth_if_available.call_count
+            + entry.async_start_reauth.call_count
+        ) == 1
+    assert [path for path, _ in requests].count("/token") == 1
+    assert requests[-1][1].content == (
+        b"refresh_token=mock_refresh_token&client_id=mock_client_id"
+        b"&grant_type=refresh_token&client_secret=mock_client_secret"
+    )
+    assert requests[-1][1].url.host == "identity.invalid"
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    for value in (marker, "mock_refresh_token", "mock_client_secret"):
+        assert value not in str(coordinator.last_exception) + caplog.text
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        httpx.ReadTimeout("offline"),
+        httpx.Response(503, json={"error": "invalid_grant"}),
+        *(
+            httpx.Response(
+                400,
+                headers={"content-type": "application/json"},
+                content=body,
+            )
+            for body in (
+                b'{"error":"temporarily_unavailable","error":"invalid_grant"}',
+                b'{"error":"invalid_grant","value":NaN}',
+                b'{"error":"invalid_grant","value":Infinity}',
+                b'{"error":"invalid_grant","value":-Infinity}',
+            )
+        ),
+        httpx.Response(400, json=["invalid_grant"]),
+        httpx.Response(400, json={"error": "invalid_grant", "error_description": []}),
+        httpx.Response(400, json={"error": "invalid_grant", "error_uri": {}}),
+        httpx.Response(400, text='{"error":"invalid_grant"}'),
+        httpx.Response(400, json={"error": "invalid_client"}),
+        httpx.Response(
+            400, json={"error": "invalid_grant", "access_token": "unexpected"}
+        ),
+        httpx.Response(400, content=b'{"error":"invalid_grant"'),
+        httpx.Response(401, json={"error": "invalid_grant"}),
+        httpx.Response(403, json={"error_description": "invalid_grant"}),
+        httpx.Response(403, json={"error": {"code": "invalid_grant"}}),
+        httpx.Response(200, json={"error": "invalid_grant"}),
+    ],
+)
+async def test_ambiguous_refresh_error_keeps_retrying(
+    coordinator, service, token_clock, fault
+):
+    _, responses, _ = service
+    token_clock(0)
+    good = responses["/token"]
+    responses["/token"] = fault
+    with pytest.raises(ConfigEntryNotReady):
+        await coordinator.async_config_entry_first_refresh()
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+
+
+@pytest.mark.parametrize("redirect", [301, 302, 303, 307, 308])
+async def test_reauth_requires_a_refresh_post(
+    coordinator, service, token_clock, redirect
+):
+    """Only a rejection of the actual grant exchange can require a new login."""
+    _, responses, requests = service
+    token_clock(0)
+    good = responses["/token"]
+    responses["/token"] = httpx.Response(redirect, headers={"Location": "/redirected"})
+    responses["/redirected"] = httpx.Response(400, json={"error": "invalid_grant"})
+    preserved = redirect in (307, 308)
+    with pytest.raises(ConfigEntryAuthFailed if preserved else ConfigEntryNotReady):
+        await coordinator.async_config_entry_first_refresh()
+    assert requests[-1][0] == "/redirected"
+    target = requests[-1][1]
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    if preserved:
+        assert target.method == "POST"
+        assert target.content == requests[-2][1].content
+    else:
+        assert target.method == "GET" and not target.content
+        responses["/token"] = good
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+
+
+@pytest.mark.parametrize(
+    "changed", [{"refresh_token": "stale"}, {"client_id": "changed"}]
+)
+async def test_rejected_new_shared_grant_does_not_invalidate_saved_login(
+    coordinator, service, tmp_path, mock_token_data, changed
+):
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    target = tmp_path / "carelink_logindata_sample.json"
+    shared = tmp_path / "carelink_logindata.json"
+    replacement = {
+        **mock_token_data,
+        **changed,
+        "access_token": token_with_payload(
+            exp=1000, token_details={"country": "NL", "preferred_username": "testuser"}
+        ),
+    }
+    shared.write_text(json.dumps(replacement))
+    os.utime(target, (1000, 1000))
+    responses["/token"] = httpx.Response(400, json={"error": "invalid_grant"})
+    requests.clear()
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 1
+    assert json.loads(target.read_text()) == mock_token_data
+    assert json.loads(shared.read_text()) == replacement
+    assert (
+        requests[-1][1].headers["authorization"]
+        == "Bearer " + mock_token_data["access_token"]
+    )
+    requests.clear()
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests] == ["/links/patients", "/display/message"]
+    restored = {**mock_token_data, "refresh_token": "restored"}
+    shared.write_text(json.dumps(restored))
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(target.read_text()) == restored
+
+
+async def test_simultaneous_refresh_uses_one_grant_exchange(
+    service, mock_token_data, tmp_path, monkeypatch
+):
+    """Two overlapping validations of one rotating grant cannot invalidate each other."""
+    original, _, requests = service
+    monkeypatch.setattr(
+        api.CarelinkClient,
+        "async_client",
+        AsyncMock(return_value=original._async_client),
+    )
+    started, release = asyncio.Event(), asyncio.Event()
+    post = api.CarelinkClient.post_async
+    calls = []
+
+    async def delayed(self, url, **kwargs):
+        calls.append(url)
+        started.set()
+        await release.wait()
+        return await post(self, url, **kwargs)
+
+    monkeypatch.setattr(api.CarelinkClient, "post_async", delayed)
+    saved = {
+        **mock_token_data,
+        "access_token": token_with_payload(
+            exp=1000, token_details={"country": "NL", "preferred_username": "testuser"}
+        ),
+    }
+    clients = [
+        create_client(
+            {"login_data": saved, "patientId": "selected"}, str(tmp_path), name
+        )
+        for name in ("one", "two")
+    ]
+    first = asyncio.create_task(clients[0].login())
+    await started.wait()
+    second = asyncio.create_task(clients[1].login())
+    await asyncio.sleep(0)
+    release.set()
+    assert await asyncio.gather(first, second) == [True, True]
+    assert len(calls) == 1
+    assert [path for path, _ in requests].count("/token") == 1
+    assert all(c.login_data == mock_token_data for c in clients)
+
+
+@pytest.fixture
+async def reauth(link_flow, service, mock_token_data, monkeypatch, tmp_path):
+    """A running entry with a revoked login, settings and a selected person."""
+    flow = link_flow
+    flow.context = {"source": "reauth", "entry_id": "sample"}
+    monkeypatch.setattr(flow.hass, "config_entries", MagicMock())
+    entry = flow.hass.config_entries.async_get_known_entry.return_value
+    entry.title = "Demo"
+    entry.update_listeners = []
+    entry.entry_id = "sample"
+    entry.state = ConfigEntryState.SETUP_IN_PROGRESS
+    entry.data = {
+        "cl_token": "legacy",
+        "cl_refresh_token": "obsolete",
+        "patient_key": api.patient_key("selected"),
+        "scan_interval": 90,
+        "reading_delay_minutes": 7,
+        "nightscout_url": "https://example.invalid",
+        "nightscout_api": "server-187",
+    }
+    private = tmp_path / "carelink_logindata_sample.json"
+    api.save_login_data(private, {**mock_token_data, "refresh_token": "revoked"})
+    flow.hass.data["carelink"] = {"sample": {}}
+
+    def apply(entry, *, data, **kw):
+        entry.data = data
+        return True
+
+    flow.hass.config_entries.async_update_entry.side_effect = apply
+    return flow, entry, private
+
+
+@pytest.mark.parametrize("source", ["manual", "upload", "shared"])
+async def test_reauth_replaces_only_login_and_preserves_settings(
+    reauth, service, mock_token_data, source, tmp_path, monkeypatch, caplog
+):
+    """Use the real handoff to setup after validating a live entry in isolation."""
+    from homeassistant.components.file_upload import FileUploadData
+
+    from custom_components import carelink
+    from tests.test_config_flow import UPLOAD, serialize
+
+    caplog.set_level(logging.DEBUG)
+    flow, entry, private = reauth
+    original = entry.data.copy()
+    _, responses, requests = service
+    menu = await flow.async_step_reauth(entry.data)
+    assert menu["step_id"] == "reauth_confirm"
+    assert menu["menu_options"] == ["shared", "upload", "manual"]
+    assert not requests
+    shared = tmp_path / "carelink_logindata.json"
+    candidate = {**mock_token_data, "refresh_token": "new-187", "ignored": "unused"}
+    responses["/links/patients"] = active("other", "selected")
+    if source == "manual":
+        result = await flow.async_step_manual(
+            {
+                "cl_token": candidate["access_token"],
+                "cl_refresh_token": candidate["refresh_token"],
+                "cl_client_id": candidate["client_id"],
+                "cl_client_secret": candidate["client_secret"],
+                "cl_mag_identifier": candidate["mag-identifier"],
+            }
+        )
+    elif source == "upload":
+        files = FileUploadData(tmp_path, {UPLOAD: "logindata.json"})
+        flow.hass.data["file_upload"] = files
+        path = files.file_path(UPLOAD)
+        path.parent.mkdir()
+        path.write_text(json.dumps(candidate))
+        result = await flow.async_step_upload({"file": UPLOAD})
+        assert not path.parent.exists()
+    else:
+        shared.write_text("{}")
+        assert (await flow.async_step_shared({}))["errors"] == {"base": "invalid_file"}
+        assert entry.data == original
+        shared.write_text(json.dumps(candidate))
+        result = await flow.async_step_shared({})
+    assert result["type"] == "abort" and result["reason"] == "reauth_successful"
+    assert [path for path, _ in requests] == [
+        "discovery",
+        "/sso",
+        "/token",
+        "/users/me",
+        "/links/patients",
+    ]
+    assert requests[2][1].content == (
+        b"refresh_token=new-187&client_id=mock_client_id&grant_type=refresh_token"
+        b"&client_secret=mock_client_secret"
+    )
+    assert requests[2][1].headers["mag-identifier"] == "mock_mag_identifier"
+    assert (
+        requests[3][1].headers["authorization"]
+        == "Bearer " + mock_token_data["access_token"]
+    )
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("sample")
+    flow.hass.config_entries.async_forward_entry_setups = AsyncMock()
+    uploader = AsyncMock()
+    monkeypatch.setattr(
+        carelink, "NightscoutUploader", MagicMock(return_value=uploader)
+    )
+    assert await carelink.async_setup_entry(flow.hass, entry)
+    assert entry.data == {
+        "login_source": source,
+        "patient_key": original["patient_key"],
+        "scan_interval": 90,
+        "reading_delay_minutes": 7,
+        "nightscout_url": "https://example.invalid",
+        "nightscout_api": "server-187",
+    }
+    assert json.loads(private.read_text()) == mock_token_data
+    assert json.loads(shared.read_text()) == (
+        candidate if source == "shared" else mock_token_data
+    )
+    assert [path for path, _ in requests].count("/token") == 1
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    uploader.send_recent_data.assert_awaited_once()
+    for secret in (*mock_token_data.values(), "revoked", "new-187", "server-187"):
+        assert secret not in str(serialize(menu)) + str(serialize(result)) + caplog.text
+    await flow.hass.data["carelink"]["sample"][const.COORDINATOR].async_shutdown()
+
+
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("account", "wrong_account"),
+        ("country", "wrong_account"),
+        ("rotation", "cannot_connect"),
+        ("revoked", "invalid_auth"),
+        ("outage", "cannot_connect"),
+        ("link", "link_unavailable"),
+        ("role", "link_unavailable"),
+    ],
+)
+async def test_reauth_refuses_unrelated_or_unverified_upload(
+    fault, reason, reauth, service, mock_token_data, tmp_path, caplog
+):
+    from homeassistant.components.file_upload import FileUploadData
+
+    from tests.test_config_flow import UPLOAD, serialize
+
+    caplog.set_level(logging.DEBUG)
+    flow, entry, private = reauth
+    _, responses, requests = service
+    original = entry.data.copy(), private.read_bytes()
+    marker = "wrong-187@example.invalid"
+    token = token_with_payload(
+        exp=9999999999,
+        token_details={
+            "country": "DE" if fault == "country" else "NL",
+            "preferred_username": "testuser" if fault == "country" else marker,
+        },
+    )
+    candidate = {**mock_token_data, "refresh_token": "new-187"}
+    if fault in ("account", "country"):
+        candidate["access_token"] = token
+    elif fault == "rotation":
+        responses["/token"] = {**mock_token_data, "access_token": token}
+    elif fault == "link":
+        responses["/links/patients"] = active(marker)
+    elif fault == "role":
+        responses["/users/me"] = {"role": "PATIENT"}
+    elif fault == "revoked":
+        responses["/token"] = httpx.Response(
+            403, json={"error": "invalid_grant", "error_description": marker}
+        )
+    else:
+        responses["/token"] = httpx.ReadTimeout(marker)
+    files = FileUploadData(tmp_path, {UPLOAD: "logindata.json"})
+    flow.hass.data["file_upload"] = files
+    path = files.file_path(UPLOAD)
+    path.parent.mkdir()
+    path.write_text(json.dumps(candidate))
+    await flow.async_step_reauth(entry.data)
+    result = await flow.async_step_upload({"file": UPLOAD})
+    assert result["errors"] == {"base": reason}
+    assert not path.parent.exists()
+    assert (entry.data, private.read_bytes()) == original
+    flow.hass.config_entries.async_update_entry.assert_not_called()
+    if fault in ("account", "country"):
+        assert not requests
+    elif fault in ("rotation", "revoked", "outage"):
+        assert requests[-1][0] == "/token"
+    assert "/display/message" not in [path for path, _ in requests]
+    for secret in (marker, "new-187", "server-187", *mock_token_data.values()):
+        assert secret not in str(serialize(result)) + caplog.text
+
+
+async def test_reauth_legacy_requires_confirmation_and_rechecks_link(reauth, service):
+    flow, entry, private = reauth
+    del entry.data["patient_key"]
+    original = entry.data.copy(), private.read_bytes()
+    _, responses, requests = service
+    await flow.async_step_reauth(entry.data)
+    form = await flow.async_step_shared({})
+    assert form["step_id"] == "person"
+    assert (entry.data, private.read_bytes()) == original
+    choice = form["data_schema"].schema["patient_key"].config["options"][0]["value"]
+    responses["/links/patients"] = active("unrelated")
+    assert (await flow.async_step_person({"patient_key": choice}))["errors"] == {
+        "base": "link_unavailable"
+    }
+    assert (entry.data, private.read_bytes()) == original
+    responses["/links/patients"] = active("unrelated", "selected")
+    result = await flow.async_step_person({"patient_key": choice})
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["patient_key"] == choice
+    assert [path for path, _ in requests].count("/token") == 1
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+async def test_cancel_during_reauth_validation(reauth, service, monkeypatch, legacy):
+    flow, entry, private = reauth
+    if legacy:
+        del entry.data["patient_key"]
+    original = entry.data.copy(), private.read_bytes()
+    await flow.async_step_reauth(entry.data)
+    post = api.CarelinkClient.post_async
+
+    async def cancel(self, *args, **kwargs):
+        flow.async_remove()
+        return await post(self, *args, **kwargs)
+
+    monkeypatch.setattr(api.CarelinkClient, "post_async", cancel)
+    await flow.async_step_shared({})
+    assert (entry.data, private.read_bytes()) == original
+    assert not flow._pending and not flow._choices
+    flow.hass.config_entries.async_update_entry.assert_not_called()
+
+
+async def test_two_entries_get_distinct_repairs(
+    link_flow, service, mock_token_data, tmp_path, monkeypatch
+):
+    """Use HA's actual flow manager and issue registry, with synthetic CareLink HTTP."""
+    import inspect
+    from pathlib import Path
+
+    from homeassistant import config_entries, loader
+    from homeassistant.helpers import issue_registry as ir
+
+    hass = link_flow.hass
+    (tmp_path / "custom_components").symlink_to(
+        Path(api.__file__).resolve().parents[1], target_is_directory=True
+    )
+    loader.async_setup(hass)
+    entries = hass.config_entries = config_entries.ConfigEntries(hass, {})
+    await entries.async_initialize()
+    # The shared-file source needs no upload server in this isolated test.
+    monkeypatch.setattr(config_entries, "async_process_deps_reqs", AsyncMock())
+    monkeypatch.setattr(entries, "async_setup", AsyncMock())
+    reload = MagicMock()
+    monkeypatch.setattr(entries, "async_schedule_reload", reload)
+    extra = (
+        {"subentries_data": ()}
+        if "subentries_data" in inspect.signature(config_entries.ConfigEntry).parameters
+        else {}
+    )
+    ids = []
+    for name in ("first", "second"):
+        entry = config_entries.ConfigEntry(
+            data={"patientId": "selected", "scan_interval": 60},
+            discovery_keys={},
+            domain="carelink",
+            minor_version=1,
+            options={},
+            source="user",
+            title=name,
+            unique_id=None,
+            version=1,
+            **extra,
+        )
+        await entries.async_add(entry)
+        ids.append(entry.entry_id)
+        api.save_login_data(
+            tmp_path / f"carelink_logindata_{entry.entry_id}.json", mock_token_data
+        )
+        entry.async_start_reauth(hass)
+        entry.async_start_reauth(hass)
+    await hass.async_block_till_done()
+
+    def repair(entry_id):
+        return ir.async_get(hass).async_get_issue(
+            "homeassistant", f"config_entry_reauth_carelink_{entry_id}"
+        )
+
+    assert len(entries.flow.async_progress_by_handler("carelink")) == 2
+    first, second = ids
+    for entry_id in ids:
+        issue = repair(entry_id)
+        assert list(issue.data) == ["flow_id"]
+        assert issue.translation_placeholders == {
+            "name": entries.async_get_entry(entry_id).title
+        }
+        assert all(value not in str(issue) for value in mock_token_data.values())
+    original_second = repair(second).data["flow_id"]
+    flow_id = repair(first).data["flow_id"]
+    assert flow_id != original_second
+    await entries.flow.async_configure(flow_id, {"next_step_id": "shared"})
+    result = await entries.flow.async_configure(flow_id, {})
+    assert result["reason"] == "reauth_successful"
+    assert repair(first) is None and repair(second).data["flow_id"] == original_second
+    assert {e.entry_id for e in entries.async_entries("carelink")} == set(ids)
+    assert "login_data" not in entries.async_get_entry(second).data
+    reload.assert_called_once_with(first)
+    entries.flow.async_abort(original_second)
+    await hass.async_stop(force=True)

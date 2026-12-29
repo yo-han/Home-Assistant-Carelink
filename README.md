@@ -84,6 +84,12 @@ After CareLink verifies your login, choose how often to check for readings (30�
 
 To change these settings, go to **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Leave both Nightscout fields blank to keep an existing connection, or provide both values to replace it. Turn off uploads to remove the saved URL and secret.
 
+### Restore access from Repairs
+
+If CareLink rejects the saved login, open **Settings → System → Repairs** and select the affected CareLink entry. Generate new login data for the same account. Recheck the Token Generator file, upload the replacement or enter its values manually. If an older entry asks whom to follow, confirm the person previously monitored.
+
+Home Assistant verifies the account and active link before replacing the login. It then resumes updates with the same entities, history, polling and Nightscout settings. If you cancel, the original entry stays in place. Reload it to start the repair again. Temporary service failures retry automatically.
+
 ### Confirm a link after upgrading
 
 **If your old care partner entry had no saved username, readings and Nightscout uploads pause until you confirm whom to follow.** Even a single remaining link could belong to someone else. An existing explicit choice stays in place.

@@ -13,12 +13,13 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
     AUTH_FILE_PREFIX,
+    CarelinkAuthRejected,
     CarelinkClient,
     CarelinkLinkUnavailable,
     CarelinkSelectionRequired,
@@ -207,6 +208,8 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                 else "Restore the selected link in CareLink to resume updates"
             )
             raise UpdateFailed(reason) from None
+        except CarelinkAuthRejected:
+            raise ConfigEntryAuthFailed("CareLink rejected the saved login") from None
         except CarelinkUnavailable:
             raise UpdateFailed("CareLink is unavailable") from None
         except (

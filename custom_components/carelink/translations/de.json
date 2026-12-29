@@ -10,6 +10,15 @@
           "manual": "Anmeldedaten manuell eingeben"
         }
       },
+      "reauth_confirm": {
+        "title": "Zugriff auf CareLink wiederherstellen",
+        "description": "CareLink hat die gespeicherten Anmeldedaten abgelehnt. Erzeuge neue Anmeldedaten für dasselbe Konto. Deine Sensoren, der Verlauf und die Nightscout-Einstellungen bleiben erhalten.",
+        "menu_options": {
+          "shared": "Datei des Token Generators verwenden",
+          "upload": "logindata.json hochladen",
+          "manual": "Anmeldedaten manuell eingeben"
+        }
+      },
       "shared": {
         "title": "Datei des Token Generators verwenden",
         "description": "Fahre fort, sobald der Token Generator /config/carelink_logindata.json gespeichert hat. Nach dem Ersetzen der Datei kannst du sie erneut prüfen.",
@@ -79,12 +88,14 @@
       "unknown": "Die Einrichtung ist fehlgeschlagen. Versuche es erneut oder prüfe die Home Assistant-Protokolle.",
       "no_active_links": "Keine aktiven Verknüpfungen gefunden. Aktiviere eine Verknüpfung in CareLink und versuche es erneut.",
       "link_unavailable": "CareLink konnte die gewählte Verknüpfung nicht bestätigen. Stelle sie in CareLink wieder her und versuche es erneut.",
-      "confirm_nightscout": "Gib die genaue Nightscout-URL und das API-Geheimnis ein, um dieses Ziel zu bestätigen."
+      "confirm_nightscout": "Gib die genaue Nightscout-URL und das API-Geheimnis ein, um dieses Ziel zu bestätigen.",
+      "wrong_account": "Diese Anmeldedaten passen nicht zum gespeicherten CareLink-Konto. Erzeuge neue Anmeldedaten für das ursprüngliche Konto und versuche es erneut."
     },
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",
       "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert.",
-      "selection_changed": "Die Auswahl hat sich geändert. Öffne „Neu konfigurieren“ erneut, um den Eintrag zu prüfen."
+      "selection_changed": "Die Auswahl hat sich geändert. Öffne „Neu konfigurieren“ erneut, um den Eintrag zu prüfen.",
+      "reauth_successful": "Der Zugriff auf CareLink ist wiederhergestellt. Home Assistant setzt die Aktualisierungen fort."
     }
   },
   "entity": {

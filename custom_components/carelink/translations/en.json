@@ -10,6 +10,15 @@
           "manual": "Enter login data manually"
         }
       },
+      "reauth_confirm": {
+        "title": "Restore CareLink access",
+        "description": "CareLink rejected the saved login. Generate new login data for the same account. Your sensors, history and Nightscout settings will stay in place.",
+        "menu_options": {
+          "shared": "Use the Token Generator file",
+          "upload": "Upload logindata.json",
+          "manual": "Enter login data manually"
+        }
+      },
       "shared": {
         "title": "Use the Token Generator file",
         "description": "After the Token Generator saves /config/carelink_logindata.json, continue to check it. You can try again after replacing the file.",
@@ -79,12 +88,14 @@
       "unknown": "Setup could not finish. Try again or check the Home Assistant logs.",
       "no_active_links": "No active links found. Activate a link in CareLink, then try again.",
       "link_unavailable": "CareLink could not verify the selected link. Restore it in CareLink and try again.",
-      "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination."
+      "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination.",
+      "wrong_account": "These credentials do not match the saved CareLink account. Generate login data for the original account and try again."
     },
     "abort": {
       "already_configured": "Device is already configured",
       "reconfigure_successful": "The integration has been reconfigured successfully.",
-      "selection_changed": "The selection has changed. Open Reconfigure again to review this entry."
+      "selection_changed": "The selection has changed. Open Reconfigure again to review this entry.",
+      "reauth_successful": "CareLink access restored. Home Assistant will resume updates."
     }
   },
   "entity": {
