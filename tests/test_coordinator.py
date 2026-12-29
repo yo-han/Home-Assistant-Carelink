@@ -33,7 +33,10 @@ async def refresh(response, uploader=None):
     return data
 
 
-async def test_update_preserves_response_and_upload(mock_recent_data, caplog):
+@pytest.mark.parametrize("legacy_model", ["MMT-1886", "MMT-1780"])
+async def test_update_preserves_response_and_upload(
+    mock_recent_data, caplog, legacy_model
+):
     caplog.set_level(logging.DEBUG)
     marker = {
         "timestamp": "2024-01-15T12:00:00.000Z",
@@ -45,6 +48,7 @@ async def test_update_preserves_response_and_upload(mock_recent_data, caplog):
         clientTimeZoneName="W. Europe Standard Time",
         firstName="private-sample",
         pumpBatteryLevelPercent=0,
+        pumpModelNumber=legacy_model,
         medicalDeviceFamily="NGP",
         cgmInfo={"sensorType": "DURABLE"},
         gstBatteryLevel=255,
@@ -74,8 +78,12 @@ async def test_update_preserves_response_and_upload(mock_recent_data, caplog):
         "last_update": noon.replace(hour=11, minute=30)
     }
     assert data["pump_battery_level"] == 0
-    assert data["sensor_battery_level"] is None
-    assert data["conduit_battery_status"] == 0
+    if legacy_model == "MMT-1886":
+        assert data["sensor_battery_level"] is None
+        assert data["conduit_battery_status"] == 0
+    else:
+        assert "sensor_battery_level" not in data
+        assert "conduit_battery_status" not in data
     assert data["binary_sensor_conduit_in_range"] is False
     assert data["pump_suspended"] is True
     assert data["medical_device_system_id"] == "MOCK_SYSTEM_ID"

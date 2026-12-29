@@ -222,6 +222,21 @@ The integration retries failed records on the next poll if CareLink still suppli
 - [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
 - [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
 
+### How Home Assistant identifies a pump
+
+The device page, **Model number** sensor and [battery triggers](#battery-triggers) use the same model from each successful CareLink update. A pump replacement updates the existing device for that person. Entity IDs and history stay together.
+
+| What CareLink reports | What Home Assistant uses |
+| --- | --- |
+| Only `medicalDeviceInformation.modelNumber` or only the older `pumpModelNumber` | The single code. |
+| Both fields with exactly the same code | The shared code. Neither field takes priority. |
+| Different codes, no code, or a malformed field (including an explicit `null`) | The device has no model, **Model number** shows `unknown`, and phone and transmitter battery triggers are inactive. |
+| A valid but unrecognised code | The reported code is visible. Model-specific battery triggers stay inactive. |
+
+Valid glucose and pump battery readings remain available in all four cases. Check automations that use **Model number** or the two optional battery triggers after upgrading.
+
+The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. The 780G with [Simplera Sync](https://github.com/yo-han/Home-Assistant-Carelink/issues/233) or [Instinct](https://github.com/yo-han/Home-Assistant-Carelink/issues/234) and newer pumps such as [MiniMed Flex](https://github.com/yo-han/Home-Assistant-Carelink/issues/235) still need separate confirmation.
+
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
 
 ### Temporary service interruptions
@@ -251,7 +266,7 @@ The sensor updates on the next successful poll (every 60 seconds by default), pl
 
 In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). For example, **Below 20%** fires when a level drops from 20% to 19%. **Pump battery level** works as before.
 
-Two more entities support this trigger when CareLink identifies a MiniMed 780G. The integration checks the `NGP` family and a [known 780G model number](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Models/DeviceModelMap.vb#L105-L116) in `medicalDeviceInformation.modelNumber` or, on older responses, `pumpModelNumber`.
+Two more entities support this trigger when CareLink identifies a MiniMed 780G. The integration checks the `NGP` family and a [known 780G model number](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Models/DeviceModelMap.vb#L105-L116) using the [model rules above](#how-home-assistant-identifies-a-pump). The family alone cannot identify the pump.
 
 | Entity | What it measures | Evidence for the percentage |
 | --- | --- | --- |

@@ -209,6 +209,77 @@ async def test_same_account_glucose_groups(tmp_path, household):
                 assert prefix + "last_glucose_update" == timestamp.entity_id
 
 
+@pytest.mark.parametrize("reload_on_conflict", [False, True])
+async def test_pump_replacement_keeps_each_persons_device(
+    tmp_path, household, reload_on_conflict
+):
+    """A new model updates one device in place, including after a reload."""
+    readings, _, _, sent, _ = household
+    for person, model in ((FIRST, "MMT-1884"), (SECOND, "MMT-1885")):
+        readings[person].update(
+            medicalDeviceFamily="NGP",
+            medicalDeviceInformation={"modelNumber": model},
+            pumpModelNumber=model,
+            cgmInfo={"sensorType": "DURABLE"},
+        )
+    async with running_blueprint(tmp_path, "readings", SOURCES, record=True) as hass:
+        entry = account(FIRST)
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        await add_second(hass, entry)
+        devices = dr.async_get(hass)
+        first = sample(hass, entry, "1")
+        second = sample(hass, entry, "2")
+        assert first.device_id != second.device_id
+        disabled = sample(hass, entry, "2", "active_insulin")
+        er.async_get(hass).async_update_entity(
+            disabled.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+        )
+
+        def identity():
+            return {
+                r.entity_id: (r.id, r.unique_id, r.device_id, r.disabled_by)
+                for r in owned(hass, entry)
+            }
+
+        def check(model, battery):
+            assert devices.async_get(first.device_id).model == "MMT-1884"
+            assert devices.async_get(second.device_id).model == model
+            number = sample(hass, entry, "2", "medical_device_model_number")
+            phone = sample(hass, entry, "2", "conduit_battery_status")
+            assert hass.states.is_state(number.entity_id, model or "unknown")
+            assert hass.states.is_state(phone.entity_id, battery)
+            assert identity() == original
+
+        original = identity()
+        assert len(original) == 96
+        check("MMT-1885", "100")
+        recorder = get_instance(hass)
+        await recorder.async_block_till_done()
+        readings[SECOND]["medicalDeviceInformation"]["modelNumber"] = "MMT-1886"
+        readings[SECOND]["sgs"][0]["sg"] = 224
+        if reload_on_conflict:
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+        else:
+            await hass.data["carelink"][entry.entry_id]["people"]["2"].async_refresh()
+        check(None, "unknown")
+        del readings[SECOND]["pumpModelNumber"]
+        await hass.data["carelink"][entry.entry_id]["people"]["2"].async_refresh()
+        check("MMT-1886", "100")
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        check("MMT-1886", "100")
+        assert hass.states.get(disabled.entity_id) is None
+        await recorder.async_block_till_done()
+        states = await recorder.async_add_executor_job(
+            history.get_last_state_changes, hass, 20, second.entity_id
+        )
+        values = {s.state for s in states[second.entity_id]}
+        assert {"222", "224"} <= values and "111" not in values
+        assert not sent
+
+
 async def test_two_destinations_and_restart(tmp_path, household, caplog):
     readings, responses, requests, sent, failures = household
     async with running_blueprint(tmp_path, "readings", SOURCES, record=True) as hass:

@@ -33,6 +33,7 @@ from .api import (
 from .const import (
     CLIENT,
     COORDINATOR,
+    DEVICE_PUMP_MODEL,
     DEVICE_PUMP_NAME,
     DOMAIN,
     PEOPLE,
@@ -41,7 +42,7 @@ from .const import (
     NightscoutStatus,
     RefreshStatus,
 )
-from .entity import async_migrate_entity_ids
+from .entity import async_migrate_entity_ids, async_update_device_model
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone, update_temp_target
 from .people import person_scope, redirect_check
@@ -284,7 +285,9 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             if self.stopped:
                 raise UpdateFailed("CareLink polling stopped")
             self.update_interval = self.configured_interval
-            return await self._poll()
+            data = await self._poll()
+            async_update_device_model(self, data[DEVICE_PUMP_MODEL])
+            return data
 
     async def _login(self) -> bool:
         """Share a login delay across people, keeping display failures independent."""
