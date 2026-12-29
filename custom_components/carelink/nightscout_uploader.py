@@ -12,8 +12,8 @@ import aiofiles
 import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
-from .const import CARELINK_CODE_MAP, NightscoutStatus
-from .parser import battery_percent
+from .const import NightscoutStatus
+from .parser import alarm_message, battery_percent
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -357,16 +357,8 @@ class NightscoutUploader:
         result = []
         for msg in notifications:
             date, date_string = self.__getDataStringFromIso(msg["dateTime"], tz)
-            # Handle both numeric and string faultId values (Simplera sensor uses strings)
-            fault_id = msg.get("faultId")
-            try:
-                message_id = (
-                    CARELINK_CODE_MAP.get(int(fault_id), "Unknown")
-                    if fault_id is not None
-                    else "Unknown"
-                )
-            except (ValueError, TypeError):
-                message_id = str(fault_id) if fault_id else "Unknown"
+            # Use the same faultId interpretation as the Home Assistant parser.
+            message_id = alarm_message(msg.get("faultId"), unknown="Unknown")
 
             entry = {
                 "timestamp": date,
