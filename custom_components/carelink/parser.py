@@ -99,7 +99,11 @@ def latest_readings(sgs: list) -> list[dict]:
     try:
         return nlargest(
             2,
-            (sg for sg in sgs if sg.get("sensorState") == "NO_ERROR_MESSAGE"),
+            (
+                sg
+                for sg in sgs
+                if "sensorState" in sg and sg["sensorState"] == "NO_ERROR_MESSAGE"
+            ),
             key=lambda sg: convert_date_to_isodate(sg["timestamp"]),
         )
     except Exception as error:
