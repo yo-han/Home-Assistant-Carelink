@@ -1,5 +1,15 @@
 # Preparing a CareLink release
 
+## Release notes for the first version that includes #230
+
+Put this upgrade notice at the top of the GitHub release notes.
+
+> **Nightscout users, check your pump battery dashboards and alerts.** Change `pump.battery.voltage` to `pump.battery.percent` and review your thresholds in percent. Earlier uploads put the phone's battery percentage in the voltage field. New uploads use the pump's percentage and omit the phone's battery status. If the pump percentage is missing or invalid, the upload omits the battery. Existing Nightscout records and Home Assistant entities stay unchanged.
+>
+> Check `PUMP_WARN_BATT_P` and `PUMP_URGENT_BATT_P` in Nightscout. The uploader preserves 0%, but some versions of Nightscout's pump plugin can skip a zero reading and its alert.
+
+## Release steps
+
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.
 2. Run the tests on the minimum supported Home Assistant release (2024.12.0) and a recent stable release. Verify setup and entity registration after a fresh install and an upgrade. If the minimum changes, test the preceding Core release too, update `hacs.json`, the installation instructions and the package check together, and explain the impact first in the release notes.
 3. After merge, check the exact commit you intend to release. From the repository root, set `commit` to the reviewed merge commit and `tag` to the intended release version. For example, with that commit checked out, run

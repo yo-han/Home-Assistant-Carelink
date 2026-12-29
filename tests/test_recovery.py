@@ -1449,7 +1449,7 @@ async def test_no_nightscout_payload_for_removed_link(
                     "device": "MMT-1780",
                     "created_at": created,
                     "pump": {
-                        "battery": {"status": "NORMAL", "voltage": 100},
+                        "battery": {"percent": 75},
                         "status": {"status": "NORMAL", "suspended": False},
                         "reservoir": 50,
                         "iob": {"bolusiob": 2.5},

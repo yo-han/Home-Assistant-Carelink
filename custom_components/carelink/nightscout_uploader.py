@@ -13,6 +13,7 @@ import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
 from .const import CARELINK_CODE_MAP, NightscoutStatus
+from .parser import battery_percent
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -471,15 +472,15 @@ class NightscoutUploader:
 
     def _device_status(self, rawdata, tz):
         pump = {
-            "battery": {
-                "status": rawdata["conduitBatteryStatus"],
-                "voltage": rawdata["conduitBatteryLevel"],
-            },
             "status": {
                 "status": rawdata["systemStatusMessage"],
                 "suspended": rawdata["pumpSuspended"],
             },
         }
+        percent = battery_percent(rawdata.get("pumpBatteryLevelPercent"))
+        if percent is not None:
+            pump["battery"] = {"percent": percent}
+
         reservoir = rawdata.get("reservoirRemainingUnits")
         if reservoir is not None:
             pump["reservoir"] = reservoir
