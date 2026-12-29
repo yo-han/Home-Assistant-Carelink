@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import os
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
@@ -11,6 +12,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -155,6 +157,91 @@ async def test_rejected_token_is_renewed_once(coordinator, service, endpoint, st
         if path in ("discovery", "/sso"):
             assert "authorization" not in request.headers
             assert "mag-identifier" not in request.headers
+
+
+@pytest.fixture
+async def connectivity_entities(coordinator, service, monkeypatch):
+    """Attach the connectivity sensors to Home Assistant's state machine."""
+    _, responses, _ = service
+    responses["/display/message"]["patientData"]["clientTimeZoneName"] = "UTC"
+    now = datetime(2024, 1, 15, 12, 1, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    await coordinator.async_refresh()
+    hass = coordinator.hass
+    platform = EntityPlatform(
+        hass=hass,
+        logger=logging.getLogger(__name__),
+        domain="binary_sensor",
+        platform_name=const.DOMAIN,
+        platform=binary_sensor,
+        scan_interval=coordinator.update_interval,
+        entity_namespace=None,
+    )
+    platform.config_entry = coordinator.config_entry
+    entities = []
+    await binary_sensor.async_setup_entry(
+        hass, coordinator.config_entry, entities.extend
+    )
+    connections = {}
+    try:
+        for entity in entities:
+            if entity.device_class != "connectivity":
+                continue
+            entity.entity_id = f"binary_sensor.{entity.unique_id}"
+            entity.add_to_platform_start(hass, platform, None)
+            await entity.add_to_platform_finish()
+            connections[entity.entity_description.key] = entity
+        yield connections
+    finally:
+        for entity in connections.values():
+            await entity.async_remove()
+
+
+async def test_connectivity_states(coordinator, service, connectivity_entities):
+    """A missing flag is distinct from a disconnection and a failed poll."""
+    _, responses, _ = service
+    endpoint = "/display/message"
+    good = responses[endpoint]
+    raw = good["patientData"]
+    fields = {
+        "pumpCommunicationState": const.BINARY_SENSOR_KEY_PUMP_COMM_STATE,
+        "gstCommunicationState": const.BINARY_SENSOR_KEY_SENSOR_COMM_STATE,
+        "conduitInRange": const.BINARY_SENSOR_KEY_CONDUIT_IN_RANGE,
+        "conduitMedicalDeviceInRange": const.BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE,
+        "conduitSensorInRange": const.BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE,
+    }
+
+    def states():
+        return {
+            field: coordinator.hass.states.get(
+                connectivity_entities[key].entity_id
+            ).state
+            for field, key in fields.items()
+        }
+
+    connected = dict.fromkeys(fields, "on")
+    assert states() == connected
+    for field in fields:
+        del raw[field]
+        await coordinator.async_refresh()
+        assert states() == {**connected, field: "unknown"}
+        raw[field] = False
+        await coordinator.async_refresh()
+        assert states() == {**connected, field: "off"}
+        raw[field] = True
+        await coordinator.async_refresh()
+        assert states() == connected
+
+    responses[endpoint] = 503
+    await coordinator.async_refresh()
+    assert states() == dict.fromkeys(fields, "unavailable")
+    responses[endpoint] = good
+    await coordinator.async_refresh()
+    assert states() == connected
+    for invalid in (None, 0, 1, "false", "true"):
+        raw.update(dict.fromkeys(fields, invalid))
+        await coordinator.async_refresh()
+        assert states() == dict.fromkeys(fields, "unknown")
 
 
 async def test_reading_delay_recovery(coordinator, service, monkeypatch):
