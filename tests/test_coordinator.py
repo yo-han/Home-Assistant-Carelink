@@ -42,6 +42,7 @@ async def test_update_preserves_response_and_upload(mock_recent_data, caplog):
         gstBatteryLevel=255,
         conduitBatteryLevel=0,
         conduitInRange=False,
+        pumpSuspended=True,
         markers=[marker],
     )
     mock_recent_data["sgs"].reverse()
@@ -68,6 +69,7 @@ async def test_update_preserves_response_and_upload(mock_recent_data, caplog):
     assert data["sensor_battery_level"] is None
     assert data["conduit_battery_status"] == 0
     assert data["binary_sensor_conduit_in_range"] is False
+    assert data["pump_suspended"] is True
     assert data["medical_device_system_id"] == "MOCK_SYSTEM_ID"
     assert data["pump serial"] == "MOCK123456"
     for private in ("private-sample", "MOCK_SYSTEM_ID", "MOCK123456", "mock-guid"):

@@ -40,6 +40,9 @@
     },
     "entity": {
         "binary_sensor": {
+            "pump_suspended": {
+                "name": "Pompe suspendue"
+            },
             "reading_delayed": {
                 "name": "Mesure en retard"
             }

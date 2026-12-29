@@ -40,6 +40,9 @@
     },
     "entity": {
         "binary_sensor": {
+            "pump_suspended": {
+                "name": "Подача инсулина приостановлена"
+            },
             "reading_delayed": {
                 "name": "Задержка измерения"
             }

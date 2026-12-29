@@ -43,7 +43,7 @@ async def setup_entities(coordinator, entry_id="test", **config):
     for platform in (sensor, binary_sensor):
         await platform.async_setup_entry(hass, entry, entities.extend)
     by_id = {entity.unique_id: entity for entity in entities}
-    assert len(by_id) == len(entities) == 44
+    assert len(by_id) == len(entities) == 45
     return by_id
 
 
@@ -86,6 +86,14 @@ async def test_platform_metadata(coordinator, device_name):
     assert delayed.device_class == "problem"
     assert delayed.has_entity_name
     assert delayed.translation_key == "reading_delayed"
+    suspended = entities["carelink_test_pump_suspended"]
+    assert isinstance(suspended, BinarySensorEntity)
+    assert suspended.device_info == expected_device
+    assert suspended.has_entity_name
+    assert suspended.translation_key == "pump_suspended"
+    assert not suspended.extra_state_attributes
+    other = await setup_entities(coordinator, "other")
+    assert "carelink_other_pump_suspended" in other
 
 
 async def test_values_follow_coordinator_updates(coordinator):

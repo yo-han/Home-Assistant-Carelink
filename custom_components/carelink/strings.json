@@ -47,6 +47,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pump suspended"
+      },
       "reading_delayed": {
         "name": "Reading delayed"
       }

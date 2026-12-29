@@ -14,6 +14,7 @@ from .const import (
     COORDINATOR,
     DEFAULT_READING_DELAY_MINUTES,
     DOMAIN,
+    PUMP_SUSPENDED_SENSOR,
     READING_DELAY_MINUTES,
     READING_DELAY_SENSOR,
     SENSOR_KEY_LASTSG_TIMESTAMP,
@@ -26,21 +27,28 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up connectivity and reading status sensors for this entry."""
+    """Set up binary sensors for this entry."""
     coordinator = hass.data[DOMAIN][entry.entry_id][COORDINATOR]
     entities = [
-        CarelinkConnectivityEntity(coordinator, description)
+        CarelinkBooleanEntity(coordinator, description)
         for description in CONNECTIVITY_SENSORS
     ]
+    entities.append(
+        CarelinkBooleanEntity(
+            coordinator,
+            PUMP_SUSPENDED_SENSOR,
+            unique_id=f"{DOMAIN}_{entry.entry_id}_{PUMP_SUSPENDED_SENSOR.key}",
+        )
+    )
     async_add_entities([*entities, CarelinkReadingDelayEntity(coordinator, entry)])
 
 
-class CarelinkConnectivityEntity(CarelinkEntity, BinarySensorEntity):
-    """A CareLink connectivity sensor."""
+class CarelinkBooleanEntity(CarelinkEntity, BinarySensorEntity):
+    """A status flag reported directly by CareLink."""
 
     @property
     def is_on(self) -> bool | None:
-        """Only explicit booleans confirm the connection state."""
+        """Only explicit booleans confirm the state."""
         value = self.coordinator.data.get(self.entity_description.key)
         return value if isinstance(value, bool) else None
 
