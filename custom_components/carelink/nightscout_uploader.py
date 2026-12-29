@@ -185,7 +185,7 @@ class NightscoutUploader:
                 origin.scheme,
                 origin.raw_host,
                 origin.port,
-            ) or target.userinfo:
+            ) or (target.userinfo and target.userinfo != origin.userinfo):
                 return response
             response = await client.send(response.next_request, follow_redirects=False)
         if response.next_request:

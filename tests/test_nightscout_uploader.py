@@ -933,8 +933,9 @@ async def test_redirect_keeps_credential_and_body_on_origin(
 
 
 @pytest.mark.parametrize("status", [301, 302, 303])
+@pytest.mark.parametrize("userinfo", ["", "demo:example@"])
 async def test_redirect_to_confirmation_does_not_repeat_upload(
-    mock_nightscout_uploader, status
+    mock_nightscout_uploader, status, userinfo
 ):
     """Follow a POST with a bodyless GET and deduplicate the next poll."""
     calls = []
@@ -955,7 +956,7 @@ async def test_redirect_to_confirmation_does_not_repeat_upload(
         uploader._async_client = http
         results = [
             await uploader._NightscoutUploader__set_data(
-                "https://nightscout.example.com", [entry], "entries"
+                f"https://{userinfo}nightscout.example.com", [entry], "entries"
             )
             for _ in range(2)
         ]
@@ -988,3 +989,25 @@ async def test_redirect_validation_checks_every_hop(mock_nightscout_uploader, re
         )
     assert all(r.url.host == "nightscout.example.com" for r in requests)
     assert len(requests) == (3 if redirect == "/loop" else 2)
+
+
+@pytest.mark.parametrize("userinfo", ["", "demo:example@"])
+async def test_redirect_rejects_new_or_changed_userinfo(
+    mock_nightscout_uploader, userinfo
+):
+    """The redirect must not introduce or change the configured identity."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            307, headers={"location": "https://new@nightscout.example.com/post"}
+        )
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        assert not await uploader._NightscoutUploader__set_data(
+            f"https://{userinfo}nightscout.example.com", [{"sgv": 123}], "entries"
+        )
+    assert len(requests) == 1
