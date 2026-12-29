@@ -120,6 +120,36 @@ class CarelinkUnavailable(Exception):
     """CareLink could not complete a request. A later poll can retry."""
 
 
+class CarelinkAuthRejected(Exception):
+    """The token endpoint definitively rejected a refresh grant."""
+
+
+def _invalid_grant(response):
+    """OAuth 2.0 section 5.2 uses 400. Auth0 also returns 403 for invalid_grant."""
+    media_type = response.headers.get("content-type", "").partition(";")[0]
+    if (
+        response.status_code not in (400, 403)
+        or media_type.strip().lower() != "application/json"
+    ):
+        return False
+    try:
+        error = response.json()
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(error, dict)
+        and error.get("error") == "invalid_grant"
+        and isinstance(error.get("error_description", ""), str)
+        and isinstance(error.get("error_uri", ""), str)
+        and not {"access_token", "refresh_token"}.intersection(error)
+    )
+
+
+# Entries may share a rotating grant. Keep only the in-flight exchange, never
+# the result of a previous refresh or a response from a different provider.
+_refreshes = {}
+
+
 async def same_origin_request(client, method, url, headers, params, **body):
     """Check each destination before following HTTPX's prepared redirect."""
     origin = httpx.URL(url)
@@ -210,6 +240,7 @@ class CarelinkClient:
         self.login_source = None
         self.__validation_only = False
         self.__checking_shared = False
+        self.__rejected_shared_mtime = None
         # helper token data
         self.__auth_token_validto = None
         self.__refresh_attempted = False
@@ -510,7 +541,7 @@ class CarelinkClient:
         self.__auth_token_validto = token_dt
         return payload_json
 
-    async def __execute_init_procedure(self, token_data):
+    async def __execute_init_procedure(self, token_data, *, renew=False):
         printdbg("__execute_init_procedure()")
         if token_data != self.__token_data:
             self.__token_rejected = False
@@ -522,6 +553,8 @@ class CarelinkClient:
         details = payload["token_details"]
         self.__session_country = details["country"]
         self.__session_config = await self.__get_config_settings()
+        if renew and not await self.__refresh_token(self.__session_config, token_data):
+            return False
         user = await self.__get_my_user()
         if user is None:
             return False
@@ -545,6 +578,28 @@ class CarelinkClient:
         self.__session_username = details["preferred_username"]
         return True
 
+    async def _exchange_grant(self, url, headers, data):
+        """Share a simultaneous request only when every credential matches."""
+        key = (
+            asyncio.get_running_loop(),
+            url,
+            tuple(headers.items()),
+            tuple(data.items()),
+        )
+        if (task := _refreshes.get(key)) is None:
+            task = asyncio.create_task(
+                self.post_async(url=url, headers=headers, data=data)
+            )
+            _refreshes[key] = task
+
+            def done(completed):
+                del _refreshes[key]
+                if not completed.cancelled():
+                    completed.exception()  # All waiting flows may have been cancelled.
+
+            task.add_done_callback(done)
+        return await asyncio.shield(task)
+
     async def __refresh_token(self, config, token_data):
         printdbg("__refresh_token")
         self.__refresh_attempted = True
@@ -561,9 +616,7 @@ class CarelinkClient:
             headers = {}
             if "mag-identifier" in token_data:
                 headers["mag-identifier"] = token_data["mag-identifier"]
-            response = await self.post_async(
-                url=token_url, headers=headers, data=user_data
-            )
+            response = await self._exchange_grant(token_url, headers, user_data)
             if response.status_code == 200:
                 response_data = response.json()
                 updated = {
@@ -586,9 +639,17 @@ class CarelinkClient:
                     await self._write_token_file(updated, self.__auth_file_path)
                 return True
             printdbg(f"Token refresh failed (HTTP {response.status_code})")
+            if _invalid_grant(response):
+                raise CarelinkAuthRejected
             if response.status_code in (400, *AUTH_ERROR_CODES):
                 return False
-        except (httpx.RequestError, ValueError, KeyError, TypeError) as error:
+        except (
+            httpx.RequestError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RecursionError,
+        ) as error:
             printdbg(f"Token refresh failed: {type(error).__name__}")
         raise CarelinkUnavailable
 
@@ -605,9 +666,10 @@ class CarelinkClient:
 
         if not self.__refresh_attempted:
             try:
-                return await self.__refresh_token(
-                    self.__session_config, self.__token_data
-                )
+                if await self.__refresh_token(self.__session_config, self.__token_data):
+                    return True
+                if self.__validation_only or self.__checking_shared:
+                    return False
             except CarelinkUnavailable:
                 printdbg("Token renewal temporarily unavailable")
 
@@ -674,7 +736,10 @@ class CarelinkClient:
                 os.path.getmtime, self.__shared_auth_file_path
             )
             entry_mtime = await asyncio.to_thread(os.path.getmtime, filename)
-            if shared_mtime <= entry_mtime:
+            if (
+                shared_mtime <= entry_mtime
+                or shared_mtime == self.__rejected_shared_mtime
+            ):
                 return None
             seed = await asyncio.to_thread(
                 read_login_file, self.__shared_auth_file_path
@@ -685,7 +750,7 @@ class CarelinkClient:
             printdbg("Unable to read the shared login file")
             return None
         if await self._same_account(current, seed):
-            return seed
+            return shared_mtime, seed
         return None
 
     async def _process_token_file(self, filename):
@@ -732,19 +797,30 @@ class CarelinkClient:
             await self._write_token_file(static, filename)
         return static
 
-    async def login(self):
-        """Return False for invalid credentials and raise CarelinkUnavailable on outages."""
+    async def matches_saved_account(self):
+        """Compare an isolated candidate with this entry's private login only."""
+        try:
+            saved = await asyncio.to_thread(read_login_file, self.__auth_file_path)
+        except (OSError, ValueError, TypeError, RecursionError):
+            return False
+        return await self._same_account(saved, self.__token_data)
+
+    async def login(self, *, renew=False):
+        """Check the session, optionally verifying a replacement's refresh grant."""
         self.__refresh_attempted = False
         if self.__validation_only:
             self.__initialized = False
-            self.__initialized = await self.__execute_init_procedure(self.__token_data)
+            self.__initialized = await self.__execute_init_procedure(
+                self.__token_data, renew=renew
+            )
             return self.__initialized
 
         current = self.__token_data
         if not self.__initialized:
             current = await self._process_token_file(self.__auth_file_path)
-        seed = await self._load_shared_seed_if_newer(self.__auth_file_path, current)
-        if seed is not None:
+        shared = await self._load_shared_seed_if_newer(self.__auth_file_path, current)
+        if shared is not None:
+            shared_mtime, seed = shared
             # Keep the working file intact until the new session is accepted.
             self.__initialized = False
             self.__checking_shared = True
@@ -756,6 +832,22 @@ class CarelinkClient:
                 ):
                     raise CarelinkUnavailable
                 self.__initialized = True
+            except CarelinkAuthRejected:
+                # Even the same refresh token can fail under a different client ID.
+                grant_fields = (
+                    "refresh_token",
+                    "client_id",
+                    "client_secret",
+                    "mag-identifier",
+                )
+                if all(seed.get(k) == current.get(k) for k in grant_fields):
+                    raise
+                # Ignore this version of the rejected import and check the
+                # entry's own grant independently.
+                self.__rejected_shared_mtime = shared_mtime
+                self.__checking_shared = False
+                self.__refresh_attempted = False
+                self.__initialized = await self.__execute_init_procedure(current)
             finally:
                 self.__checking_shared = False
         elif not self.__initialized:
@@ -772,6 +864,8 @@ class CarelinkClient:
             try:
                 if await self.login():
                     print(f"data: {await self.get_recent_data()}")
+            except CarelinkAuthRejected:
+                print("Generate new CareLink login data.")
             except CarelinkSelectionRequired:
                 print("Specify the linked CareLink username with --patientId.")
             except CarelinkUnavailable:

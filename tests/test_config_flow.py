@@ -349,6 +349,12 @@ def test_all_languages_cover_menu_help_errors_and_fields():
             "manual",
             "upload",
         }
+        assert (
+            config["step"]["reauth_confirm"]["menu_options"]
+            == config["step"]["user"]["menu_options"]
+        )
+        assert config["error"]["wrong_account"]
+        assert config["abort"]["reauth_successful"]
         for step, expected in template["step"].items():
             actual = config["step"][step]
             assert actual["description"]

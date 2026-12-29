@@ -10,6 +10,15 @@
           "manual": "Aanmeldgegevens handmatig invoeren"
         }
       },
+      "reauth_confirm": {
+        "title": "Toegang tot CareLink herstellen",
+        "description": "CareLink heeft de opgeslagen inloggegevens geweigerd. Genereer nieuwe inloggegevens voor hetzelfde account. Je sensoren, geschiedenis en Nightscout-instellingen blijven behouden.",
+        "menu_options": {
+          "shared": "Het bestand van de Token Generator gebruiken",
+          "upload": "logindata.json uploaden",
+          "manual": "Aanmeldgegevens handmatig invoeren"
+        }
+      },
       "shared": {
         "title": "Het bestand van de Token Generator gebruiken",
         "description": "Ga verder zodra de Token Generator /config/carelink_logindata.json heeft opgeslagen. Na het vervangen van het bestand kun je het opnieuw laten controleren.",
@@ -79,12 +88,14 @@
       "unknown": "De installatie is mislukt. Probeer het opnieuw of controleer de logboeken van Home Assistant.",
       "no_active_links": "Geen actieve koppelingen gevonden. Activeer een koppeling in CareLink en probeer het opnieuw.",
       "link_unavailable": "CareLink kon de gekozen koppeling niet verifiëren. Herstel de koppeling in CareLink en probeer het opnieuw.",
-      "confirm_nightscout": "Vul de exacte Nightscout-URL en het API-geheim in om deze bestemming te bevestigen."
+      "confirm_nightscout": "Vul de exacte Nightscout-URL en het API-geheim in om deze bestemming te bevestigen.",
+      "wrong_account": "Deze inloggegevens komen niet overeen met het opgeslagen CareLink-account. Genereer inloggegevens voor het oorspronkelijke account en probeer het opnieuw."
     },
     "abort": {
       "already_configured": "Apparaat is al geconfigureerd",
       "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd.",
-      "selection_changed": "De keuze is gewijzigd. Open Opnieuw configureren om deze configuratie te controleren."
+      "selection_changed": "De keuze is gewijzigd. Open Opnieuw configureren om deze configuratie te controleren.",
+      "reauth_successful": "De toegang tot CareLink is hersteld. Home Assistant haalt weer metingen op."
     }
   },
   "entity": {
