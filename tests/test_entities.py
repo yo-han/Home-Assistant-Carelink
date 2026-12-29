@@ -112,6 +112,111 @@ async def test_values_follow_coordinator_updates(coordinator):
         assert connectivity.is_on is False
 
 
+@pytest.fixture
+def battery_data():
+    """A synthetic 780G response with a rechargeable transmitter."""
+    return {
+        "medicalDeviceFamily": "NGP",
+        "medicalDeviceInformation": {"modelNumber": "MMT-1884"},
+        "cgmInfo": {"sensorType": "DURABLE"},
+        "pumpBatteryLevelPercent": 75,
+        "conduitBatteryLevel": 100,
+        "gstBatteryLevel": 80,
+    }
+
+
+async def test_battery_source_changes(coordinator, battery_data):
+    """Only confirmed percentage sources participate in battery automations."""
+    entities = await setup_entities(coordinator)
+    pump = entities["carelink_pump_battery_level"]
+    phone = entities["carelink_conduit_battery_status"]
+    transmitter = entities["carelink_sensor_battery_level"]
+
+    def check(*, phone_supported, transmitter_supported, **changes):
+        coordinator.data = parse_data({**battery_data, **changes}, UTC)
+        for entity, supported, level in (
+            (pump, True, 75),
+            (phone, phone_supported, 100),
+            (transmitter, transmitter_supported, 80),
+        ):
+            assert entity.native_value == (level if supported else None)
+            assert entity.device_class == ("battery" if supported else None)
+            assert entity.native_unit_of_measurement == ("%" if supported else None)
+            assert entity.state_class == ("measurement" if supported else None)
+
+    for family in (None, "GUARDIAN", "other"):
+        check(
+            phone_supported=False,
+            transmitter_supported=False,
+            medicalDeviceFamily=family,
+        )
+    for model in (None, "MMT-1880", "MMT-18840", "MMT-1884-unknown", []):
+        check(
+            phone_supported=False,
+            transmitter_supported=False,
+            medicalDeviceInformation={"modelNumber": model},
+        )
+    check(phone_supported=True, transmitter_supported=True)
+    for cgm in (
+        None,
+        {},
+        "DURABLE",
+        {"sensorType": "DISPOSABLE"},
+        {"sensorType": "OEM"},
+    ):
+        check(phone_supported=True, transmitter_supported=False, cgmInfo=cgm)
+    check(
+        phone_supported=True,
+        transmitter_supported=True,
+        medicalDeviceInformation={},
+        pumpModelNumber="MMT-1885XCE",
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "unique_id"),
+    [
+        ("conduitBatteryLevel", "carelink_conduit_battery_status"),
+        ("gstBatteryLevel", "carelink_sensor_battery_level"),
+    ],
+)
+async def test_battery_percentage_readings(coordinator, battery_data, field, unique_id):
+    """Missing and invalid levels are unknown, even after a valid reading."""
+    raw = battery_data
+    coordinator.data = parse_data(raw, UTC)
+    battery = (await setup_entities(coordinator))[unique_id]
+
+    def check(expected):
+        coordinator.data = parse_data(raw, UTC)
+        assert battery.device_class == "battery"
+        assert battery.native_unit_of_measurement == "%"
+        assert battery.native_value == expected
+
+    for value in (100, 20, 19.5, 0):
+        raw[field] = value
+        check(value)
+    del raw[field]
+    check(None)
+    for invalid in (
+        None,
+        -1,
+        101,
+        255,
+        False,
+        True,
+        "20",
+        "low",
+        {},
+        [],
+        float("nan"),
+        float("inf"),
+    ):
+        raw[field] = invalid
+        check(None)
+    raw[field] = 42
+    check(42)
+
+
 async def test_availability(coordinator, monkeypatch):
     """Stale data exceptions never override a failed coordinator refresh."""
     now = datetime(2026, 1, 1, tzinfo=UTC)
