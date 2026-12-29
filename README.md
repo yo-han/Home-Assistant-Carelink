@@ -222,6 +222,18 @@ The integration retries failed records on the next poll if CareLink still suppli
 - [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
 - [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
 
+### Checking MiniMed 770G updates
+
+**770G compatibility remains unconfirmed.** The [automated test](tests/test_770g.py) uses simulated CareLink replies for [six 770G model codes listed by Medtronic](https://www.medtronicdiabetes.com/res/img/pdfs/US-IPT-2200027-Zero-Basal-Unit-US-Patient-Letter.pdf#page=1). In Home Assistant, glucose, trend, pump suspension and pump battery follow those replies. Phone and transmitter battery levels stay `unknown`. A repeated measurement can become [delayed](#highlight-delayed-readings). Reconnecting with the same measurement leaves the delay active until a newer, fresh reading arrives.
+
+To check a linked 770G with CareLink Connect and Home Assistant, use the same person and glucose unit in both apps.
+
+1. Compare the latest glucose value and its measurement time with **Glucose** and **Last glucose update** in Home Assistant. **Last connection update** only shows when the phone reported data.
+2. Repeat for two more measurements after Home Assistant polls. Check that the measurement time advances in both apps, even when the value stays the same.
+3. For each field you can see in both apps, check whether glucose, trend, pump suspension and pump battery agree. Mark anything you cannot compare as **not checked**.
+
+In [#232](https://github.com/yo-han/Home-Assistant-Carelink/issues/232), report only whether the times advanced on both updates and whether each field agreed across all three comparisons. Keep readings, times, identifiers, screenshots, logs and login files private.
+
 ### How Home Assistant identifies a pump
 
 The device page, **Model number** sensor and [battery triggers](#battery-triggers) use the same model from each successful CareLink update. A pump replacement updates the existing device for that person. Entity IDs and history stay together.
