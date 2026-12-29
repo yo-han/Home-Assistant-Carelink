@@ -8,6 +8,12 @@ Put this upgrade notice at the top of the GitHub release notes.
 >
 > Check `PUMP_WARN_BATT_P` and `PUMP_URGENT_BATT_P` in Nightscout. The uploader preserves 0%, but some versions of Nightscout's pump plugin can skip a zero reading and its alert.
 
+## Release notes for the first version that includes #231
+
+Include this notice with the upgrade instructions.
+
+> **Check automations that use the pump model or battery triggers.** Home Assistant now uses one model code for the device page, the Model number sensor and battery checks. If CareLink sends contradictory or malformed codes, the model becomes unknown and phone and transmitter battery triggers stop until a valid update identifies the pump again. Valid glucose and pump battery readings, entity IDs and history are unaffected.
+
 ## Release steps
 
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.

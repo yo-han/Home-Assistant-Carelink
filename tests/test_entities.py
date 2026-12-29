@@ -53,17 +53,22 @@ async def setup_entities(coordinator, entry_id="test", **config):
     return by_id
 
 
+def pump_device(name, model):
+    """Compare complete DeviceInfo objects across HA versions."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, "test")},
+        manufacturer="Medtronic",
+        model=model,
+        name=name,
+    )
+
+
 @pytest.mark.parametrize("device_name", ["Pump 1", None])
 async def test_platform_metadata(coordinator, device_name):
     """Both platforms scope registry IDs to the entry and let HA name the device."""
     coordinator.data[DEVICE_PUMP_NAME] = device_name
     entities = await setup_entities(coordinator)
-    expected_device = DeviceInfo(
-        identifiers={(DOMAIN, "test")},
-        manufacturer="Medtronic",
-        model="Test model",
-        name=device_name,
-    )
+    expected_device = pump_device(device_name, "Test model")
     assert len(SENSORS) == 38
     assert len(CONNECTIVITY_SENSORS) == 5
     for description in SENSORS + CONNECTIVITY_SENSORS:
@@ -172,6 +177,101 @@ def battery_data():
         "conduitBatteryLevel": 100,
         "gstBatteryLevel": 80,
     }
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "MMT-1884",
+        "MMT-1884XCF",
+        "MMT-1884XCU",
+        "MMT-1884XCY",
+        "MMT-1885",
+        "MMT-1885XCE",
+        "MMT-1885XCF",
+        "MMT-1885XCY",
+        "MMT-1886",
+        "MMT-1886XCE",
+        "MMT-1886XCF",
+        "MMT-1886XCY",
+    ],
+)
+async def test_780g_model_sources(coordinator, battery_data, model):
+    """A single source or two agreeing sources identify the same pump."""
+    entities = await setup_entities(coordinator)
+    number = entities["carelink_test_medical_device_model_number"]
+    nested = {"medicalDeviceInformation": {"modelNumber": model}}
+    legacy = {"pumpModelNumber": model}
+    del battery_data["medicalDeviceInformation"]
+    for fields in (nested, legacy, {**nested, **legacy}):
+        coordinator.data = parse_data({**battery_data, **fields}, UTC)
+        assert number.device_info == pump_device(
+            coordinator.data[DEVICE_PUMP_NAME], model
+        )
+        assert number.native_value == model
+        assert entities["carelink_test_conduit_battery_status"].native_value == 100
+        assert entities["carelink_test_sensor_battery_level"].native_value == 80
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, None),
+        ({"pumpModelNumber": "MMT-18840"}, "MMT-18840"),
+        ({"medicalDeviceInformation": {"modelNumber": "other"}}, "other"),
+        ({"pumpModelNumber": "MMT-1884", "medicalDeviceFamily": None}, "MMT-1884"),
+        ({"pumpModelNumber": "MMT-1884", "medicalDeviceInformation": []}, None),
+        ({"pumpModelNumber": "MMT-1884", "medicalDeviceInformation": None}, None),
+        (
+            {
+                "pumpModelNumber": "MMT-1884",
+                "medicalDeviceInformation": {"modelNumber": None},
+            },
+            None,
+        ),
+        ({"pumpModelNumber": "  "}, None),
+        ({"pumpModelNumber": "MMT-1884\n"}, None),
+        ({"pumpModelNumber": "X" * 255}, "X" * 255),
+        ({"pumpModelNumber": "X" * 256}, None),
+        ({"pumpModelNumber": 1884}, None),
+        *[
+            (
+                {
+                    "medicalDeviceInformation": {"modelNumber": "MMT-1884"},
+                    "pumpModelNumber": legacy,
+                },
+                None,
+            )
+            for legacy in ("MMT-1886", "other", False, [], "", None)
+        ],
+        (
+            {
+                "pumpModelNumber": "MMT-1884",
+                "medicalDeviceInformation": {"modelNumber": "other"},
+            },
+            None,
+        ),
+    ],
+)
+async def test_unconfirmed_pump_keeps_generic_readings(
+    coordinator, battery_data, mock_recent_data, fields, expected
+):
+    """Missing, malformed or conflicting evidence cannot enable battery triggers."""
+    del battery_data["medicalDeviceInformation"]
+    raw = {**battery_data, "sgs": mock_recent_data["sgs"], **fields}
+    coordinator.data = parse_data(raw, UTC)
+    entities = await setup_entities(coordinator)
+    number = entities["carelink_test_medical_device_model_number"]
+    assert number.device_info == pump_device(
+        coordinator.data[DEVICE_PUMP_NAME], expected
+    )
+    assert number.native_value == expected
+    assert entities["carelink_test_last_sg_mgdl"].native_value == 120
+    assert entities["carelink_test_pump_battery_level"].native_value == 75
+    for key in ("conduit_battery_status", "sensor_battery_level"):
+        battery = entities[f"carelink_test_{key}"]
+        assert battery.native_value is None
+        assert battery.device_class is None
 
 
 async def test_battery_source_changes(coordinator, battery_data):

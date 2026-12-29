@@ -138,6 +138,26 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
 
 
 @callback
+def async_update_device_model(
+    coordinator: DataUpdateCoordinator, model: str | None
+) -> None:
+    """Home Assistant reads device_info at setup. Follow later pump changes in place."""
+    if (
+        not coordinator.device_identifiers
+        or coordinator.data[DEVICE_PUMP_MODEL] == model
+    ):
+        return
+    registry = dr.async_get(coordinator.hass)
+    entry_id = coordinator.config_entry.entry_id
+    for device in dr.async_entries_for_config_entry(registry, entry_id):
+        if device.identifiers == coordinator.device_identifiers and _owns_device(
+            device, entry_id
+        ):
+            registry.async_update_device(device.id, model=model)
+            return
+
+
+@callback
 def async_remove_person(hass: HomeAssistant, entry_id: str, scope: str) -> None:
     """Remove only known rows after unloading, including disabled entities."""
     registry = er.async_get(hass)

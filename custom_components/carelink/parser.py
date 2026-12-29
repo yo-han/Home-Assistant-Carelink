@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from heapq import nlargest
 from zoneinfo import ZoneInfo
 
+from homeassistant.const import MAX_LENGTH_STATE_STATE
 from homeassistant.util import dt as dt_util
 from homeassistant.util.dt import DEFAULT_TIME_ZONE
 
@@ -71,13 +72,11 @@ _FIELDS = {
     const.BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE: "conduitMedicalDeviceInRange",
     const.BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE: "conduitSensorInRange",
     const.DEVICE_PUMP_SERIAL: "conduitSerialNumber",
-    const.DEVICE_PUMP_MODEL: "pumpModelNumber",
     const.SENSOR_KEY_APP_MODEL_TYPE: "appModelType",
 }
 
 _DEVICE_FIELDS = {
     const.SENSOR_KEY_MEDICAL_DEVICE_MANUFACTURER: "manufacturer",
-    const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER: "modelNumber",
     const.SENSOR_KEY_MEDICAL_DEVICE_HARDWARE_REVISION: "hardwareRevision",
     const.SENSOR_KEY_MEDICAL_DEVICE_FIRMWARE_REVISION: "firmwareRevision",
     const.SENSOR_KEY_MEDICAL_DEVICE_SYSTEM_ID: "systemId",
@@ -144,6 +143,20 @@ def latest_readings(sgs: list) -> list[dict]:
             "CareLink sg data could not be tracked", exc_info=redacted_exception(error)
         )
         return []
+
+
+def _pump_model(raw: dict, device: dict) -> str | None:
+    """Accept either model field alone, or both when they agree exactly."""
+    model = device.get("modelNumber", raw.get("pumpModelNumber"))
+    if (
+        not isinstance(model, str)
+        or not model.strip()
+        or not model.isprintable()
+        or len(model) > MAX_LENGTH_STATE_STATE
+        or raw.get("pumpModelNumber", model) != model
+    ):
+        return None
+    return model
 
 
 def battery_percent(value: object) -> int | float | None:
@@ -372,12 +385,13 @@ def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
     data[const.DEVICE_PUMP_NAME] = (
         f"{raw.get('firstName', 'Name')} {raw.get('lastName', 'Unvailable')}"
     )
-    device = raw.get("medicalDeviceInformation")
-    if device is not None:
+    device = raw.get("medicalDeviceInformation", {})
+    model = None
+    if isinstance(device, dict):
         data.update({key: device.get(field) for key, field in _DEVICE_FIELDS.items()})
-    model = data.get(const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER)
-    if model is None:
-        model = data[const.DEVICE_PUMP_MODEL]
+        model = _pump_model(raw, device)
+    data[const.DEVICE_PUMP_MODEL] = model
+    data[const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER] = model
     data.update(_battery_levels(raw, model))
 
     if last_update := raw.get("lastConduitDateTime"):
