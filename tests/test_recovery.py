@@ -1185,19 +1185,69 @@ async def test_link_checked_before_each_upload_and_restored(
     assert registry.async_get_issue("carelink", repair_id("link", "sample")) is None
 
 
+@pytest.mark.parametrize(
+    ("role", "config", "expected"),
+    [
+        ("PATIENT", {}, "testuser"),
+        ("PATIENT_OUS", {}, "testuser"),
+        ("PATIENT", {"patientId": "testuser"}, "testuser"),
+        ("PATIENT_OUS", {"patientId": "testuser"}, "testuser"),
+        ("CARE_PARTNER", {"patientId": "selected"}, "selected"),
+        ("CARE_PARTNER_OUS", {"patient_key": api.patient_key("selected")}, "selected"),
+    ],
+)
+@pytest.mark.parametrize("field", ["patientId", "patientUsername"])
 @pytest.mark.parametrize("nested", [False, True])
 async def test_wrong_display_identity_never_uploaded(
-    coordinator, service, nested, caplog
+    coordinator,
+    service,
+    mock_nightscout_uploader,
+    tmp_path,
+    role,
+    config,
+    expected,
+    field,
+    nested,
+    caplog,
 ):
-    _, responses, _ = service
+    """Reject inconsistent identities before processing and resume on a match."""
+    original, responses, requests = service
+    coordinator.client = create_client(config, str(tmp_path), "sample")
+    coordinator.client._async_client = original._async_client
+    coordinator.uploader = mock_nightscout_uploader
+    responses["/users/me"] = {"role": role}
     message = responses["/display/message"]
-    body = message["patientData"] if nested else message
-    body["patientId"] = "someone-else@example.invalid"
-    await coordinator.async_refresh()
-    assert not coordinator.last_update_success
-    assert coordinator.data is None
-    coordinator.uploader.send_recent_data.assert_not_awaited()
-    assert body["patientId"] not in caplog.text
+    data = message["patientData"]
+    data.update(
+        clientTimeZoneName="UTC",
+        conduitBatteryStatus="NORMAL",
+        systemStatusMessage="NORMAL",
+        pumpSuspended=False,
+    )
+    data["sgs"] = data["sgs"][:1]
+    data["activeInsulin"]["datetime"] = data["lastConduitDateTime"]
+    data["patientUsername"] = message["patientId"] = expected
+    body = data if nested else message
+    body[field] = "someone-else@example.invalid"
+    posts = []
+
+    def receive(request):
+        posts.append(request.url.path)
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as http:
+        coordinator.uploader._async_client = http
+        await coordinator.async_refresh()
+        assert requests[-1][0] == "/display/message"
+        assert not coordinator.last_update_success
+        assert coordinator.data is None
+        assert not posts
+        assert body[field] not in caplog.text
+        body[field] = expected
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert coordinator.data
+        assert posts == ["/api/v1/devicestatus", "/api/v1/entries"]
 
 
 async def test_stale_reconfiguration_cannot_replace_a_confirmed_choice(

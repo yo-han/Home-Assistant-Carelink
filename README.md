@@ -94,6 +94,8 @@ To change these settings, go to **Settings → Devices & services → Carelink �
 
 Before each poll the integration checks that the saved link is active. If it disappears or cannot be verified, updates and uploads pause. Restore the original link in CareLink. Home Assistant retries automatically and clears the repair when the link works again.
 
+**After upgrading**, check that the readings belong to the intended person before resuming automations or uploads. If CareLink cannot verify the person, the integration skips the update and the upload. Check the original account and link in CareLink. Updates resume automatically when the next valid response arrives.
+
 ### Other ways to get login data
 
 Use either method on a computer you trust. Keep the resulting `logindata.json` private. Install the integration in step 2 if needed, then upload the file or enter its values manually in step 3. To use the Token Generator file option instead, copy it into your Home Assistant configuration folder as `carelink_logindata.json`.

@@ -629,13 +629,16 @@ class CarelinkClient:
                 self.__carelink_patient_id,
             )
             # Some responses echo the requested identity, others omit it.
-            if self.__carelink_patient_id and isinstance(response, dict):
+            expected = self.__carelink_patient_id or self.__session_username
+            if isinstance(response, dict):
                 for part in (response, response.get("patientData")):
                     if not isinstance(part, dict):
                         continue
                     for field in ("patientId", "patientUsername"):
-                        if field in part and part[field] != self.__carelink_patient_id:
-                            raise CarelinkLinkUnavailable
+                        if field in part and part[field] != expected:
+                            if self.__session_role == "carepartner":
+                                raise CarelinkLinkUnavailable
+                            raise CarelinkUnavailable
             return response
         finally:
             self.__refresh_attempted = False
