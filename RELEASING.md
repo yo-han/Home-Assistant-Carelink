@@ -26,6 +26,12 @@ Include this upgrade notice alongside the other Nightscout changes.
 >
 > **Switching from a 780G to a MiniMed Flex** with the same linked person requires no entry migration in our simulations. Keep your existing configuration and verify the person, destination and successive glucose times before using automations. We tested the existing data format with simulated EU and US accounts. Live compatibility remains unconfirmed for both Simplera Sync in Europe and Instinct in the US.
 
+## Release notes for the first version that includes the changes from #236
+
+> **Check pump battery automations on all models.** The existing entity now accepts only a numeric pump percentage from 0 to 100. Missing or invalid values, including negative numbers and numeric strings, show as `unknown`. A genuine 0% still works. A low reading after an unknown state can miss a threshold alert. Add a separate trigger for `unknown` if needed.
+>
+> No entity migration is required. Flex battery fields remain unconfirmed. Phone and transmitter levels stay unknown on Flex, and time remaining is never converted into a pump percentage.
+
 ## Release steps
 
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.

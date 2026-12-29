@@ -1,14 +1,11 @@
 """Replay synthetic 780G and Simplera Sync replies through HA and mock Nightscout."""
 
-import logging
 from datetime import datetime, timedelta
 
 import pytest
-from homeassistant.helpers import trigger
-from homeassistant.setup import async_setup_component
 
 from . import test_multiple_links as links
-from .pump_780g import check_glucose, linked_780g, observe_notifications
+from .pump_780g import battery_events, check_glucose, linked_780g, observe_notifications
 
 service = links.service
 household = links.household
@@ -138,37 +135,8 @@ async def test_transmitter_battery_after_sensor_switch(pump):
 
 async def test_transmitter_battery_trigger(pump):
     """Exercise the native threshold trigger on Core versions that provide it."""
-    pytest.importorskip("homeassistant.components.battery.trigger")
-    assert await async_setup_component(pump.hass, "battery", {})
     sensor = pump.row("sensor_battery_level")
-    config = await trigger.async_validate_trigger_config(
-        pump.hass,
-        [
-            {
-                "platform": "battery.level_crossed_threshold",
-                "target": {"device_id": [sensor.device_id]},
-                "options": {
-                    "behavior": "each",
-                    "threshold": {"type": "below", "value": {"number": 20}},
-                },
-            }
-        ],
-    )
-    hits = []
-
-    async def record(variables, context=None):
-        hits.append(variables["trigger"]["entity_id"])
-
-    detach = await trigger.async_initialize_triggers(
-        pump.hass,
-        config,
-        record,
-        "automation",
-        "Transmitter battery",
-        logging.getLogger(__name__).log,
-    )
-    assert detach is not None
-    try:
+    async with battery_events(pump.hass, sensor.device_id) as hits:
         for kind in ("DISPOSABLE", "DURABLE", "DISPOSABLE"):
             hits.clear()
             pump.raw["cgmInfo"]["sensorType"] = kind
@@ -176,5 +144,3 @@ async def test_transmitter_battery_trigger(pump):
                 pump.raw["gstBatteryLevel"] = value
                 await pump.poll()
             assert hits == ([sensor.entity_id] if kind == "DURABLE" else [])
-    finally:
-        detach()

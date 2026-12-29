@@ -325,6 +325,7 @@ async def test_battery_source_changes(coordinator, battery_data):
 @pytest.mark.parametrize(
     ("field", "unique_id"),
     [
+        ("pumpBatteryLevelPercent", "carelink_test_pump_battery_level"),
         ("conduitBatteryLevel", "carelink_test_conduit_battery_status"),
         ("gstBatteryLevel", "carelink_test_sensor_battery_level"),
     ],
@@ -359,6 +360,7 @@ async def test_battery_percentage_readings(coordinator, battery_data, field, uni
         [],
         float("nan"),
         float("inf"),
+        -float("inf"),
     ):
         raw[field] = invalid
         check(None)
