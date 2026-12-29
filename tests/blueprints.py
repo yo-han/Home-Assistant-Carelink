@@ -36,6 +36,9 @@ async def running_blueprint(config_dir: Path, name: str, inputs: dict):
     hass = HomeAssistant(str(config_dir))
     loader.async_setup(hass)
     hass.config.skip_pip = True
+    # The setup wizard's file selector depends on HTTP. Blueprint tests
+    # never import a login file and must not bind the host's HTTP port.
+    hass.config.components.add("file_upload")
     try:
         # Keep the real automation and blueprint integrations, skip unrelated
         # default components such as discovery, analytics and the HTTP server.
