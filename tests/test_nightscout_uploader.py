@@ -40,21 +40,24 @@ class TestNightscoutUploaderInit:
         assert mock_nightscout_uploader._async_client is None
 
     def test_init_url_normalization(self):
-        """Test URL normalization (lowercase, trailing slash removal)."""
+        """Test host normalization and trailing slash removal."""
         uploader = NightscoutUploader(
             nightscout_url="HTTPS://NIGHTSCOUT.EXAMPLE.COM/",
             nightscout_secret="secret",
         )
-        # URL should be lowercased and trailing slash removed
+        # Host should be lowercased and trailing slash removed
         assert (
             str(uploader._NightscoutUploader__nightscout_url)
             == "https://nightscout.example.com"
         )
 
-    async def test_api_secret_on_connection_and_uploads(self, mock_recent_data):
+    @pytest.mark.parametrize("base_path", ["", "/Family", "/family", "/Prefix/GroupA"])
+    async def test_api_secret_on_connection_and_uploads(
+        self, mock_recent_data, base_path
+    ):
         """Nightscout 14.2+ accepts the lowercase SHA-512 hex digest of the UTF-8 secret."""
         uploader = NightscoutUploader(
-            "https://example.invalid", "example-nightscout-café"
+            f"https://EXAMPLE.invalid{base_path}/", "example-nightscout-café"
         )
         expected = (
             "59bf70ea4ddfd7a1bbfea481489239be1f98630c176fbb934190b4093a944776"
@@ -85,10 +88,10 @@ class TestNightscoutUploaderInit:
             await uploader.send_recent_data(data, UTC)
 
         assert {(r.method, r.url.path) for r in requests} == {
-            ("GET", "/api/v1/devicestatus.json"),
-            ("POST", "/api/v1/devicestatus"),
-            ("POST", "/api/v1/entries"),
-            ("POST", "/api/v1/treatments"),
+            ("GET", f"{base_path}/api/v1/devicestatus.json"),
+            ("POST", f"{base_path}/api/v1/devicestatus"),
+            ("POST", f"{base_path}/api/v1/entries"),
+            ("POST", f"{base_path}/api/v1/treatments"),
         }
         for request in requests:
             assert request.headers["API-SECRET"] == expected

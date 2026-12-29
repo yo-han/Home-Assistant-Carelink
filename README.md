@@ -125,7 +125,11 @@ The optional uploader requires **Nightscout 14.2.0 or later**. If you run an old
 
 Enter your Nightscout URL and API secret. For a new or replacement destination, use the direct server URL without embedded credentials, query parameters or fragments. To keep an existing connection, leave both fields blank when reconfiguring. The uploader computes the SHA-512 hash for the `API-SECRET` header.
 
-**Before upgrading**, check your configured URL. If it redirects to another host, scheme or port, set the final Nightscout URL directly in **Settings → Devices & services → Carelink → Reconfigure**. Include the correct scheme and port. Uploads stop at redirects to a different destination. Redirects within the same scheme, host and port continue to work. A direct URL needs no change.
+**Before upgrading**, check your configured URL under **Settings → Devices & services → Carelink → Reconfigure**.
+
+- If the path after the hostname contains capital letters, note your settings and pause uploads. Older versions used the lowercase path. Verify the exact path on your server before enabling uploads with the final URL and API secret.
+- If the URL redirects to a different host, scheme or port, enter the final address directly. Uploads stop at a change of destination. Redirects within the same scheme, host and port continue to work.
+- A direct URL with a lowercase path needs no change.
 
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
 Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.

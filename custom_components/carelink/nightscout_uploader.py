@@ -49,7 +49,7 @@ class NightscoutUploader:
     ):
 
         # Nightscout info
-        self.__nightscout_url = nightscout_url.lower().rstrip("/")
+        self.__nightscout_url = str(httpx.URL(nightscout_url)).rstrip("/")
         self.__hashedSecret = hashlib.sha512(
             nightscout_secret.encode("utf-8")
         ).hexdigest()
