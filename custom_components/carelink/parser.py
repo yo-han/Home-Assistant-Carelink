@@ -146,7 +146,7 @@ def latest_readings(sgs: list) -> list[dict]:
         return []
 
 
-def _battery_percent(value: object) -> int | float | None:
+def battery_percent(value: object) -> int | float | None:
     """Keep real zeroes and reject status codes, booleans and malformed values."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -158,13 +158,13 @@ def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | Non
     if raw.get("medicalDeviceFamily") != "NGP" or model not in _MINIMED_780G_MODELS:
         return {}
     levels = {
-        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: _battery_percent(
+        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: battery_percent(
             raw.get("conduitBatteryLevel")
         )
     }
     cgm = raw.get("cgmInfo")
     if isinstance(cgm, dict) and cgm.get("sensorType") == "DURABLE":
-        levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = _battery_percent(
+        levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = battery_percent(
             raw.get("gstBatteryLevel")
         )
     return levels

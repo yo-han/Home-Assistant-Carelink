@@ -167,6 +167,10 @@ For new selections, the entry stores a fingerprint of each chosen CareLink usern
 
 ## Nightscout
 
+**Upgrading a Nightscout dashboard or alert?** Switch from `pump.battery.voltage` to `pump.battery.percent`. Earlier uploads used the phone's charge as a voltage. New uploads include only the pump's valid battery percentage. Past records stay unchanged.
+
+Review the [Nightscout percentage thresholds](https://nightscout.github.io/nightscout/setup_variables/#pump-pump-monitoring) `PUMP_WARN_BATT_P` and `PUMP_URGENT_BATT_P`. CareLink sends a reported 0%, but [some versions of the pump plugin](https://github.com/nightscout/cgm-remote-monitor/blob/c6a0d8ed65637bc90d3090e6e7a0f752041c57fd/lib/plugins/pump.js#L321-L327) can skip the display and alert at 0%.
+
 The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
 
 Enter your Nightscout URL and API secret. For a new or replacement destination, use the direct server URL without embedded credentials, query parameters or fragments. To keep an existing connection, leave both fields blank when reconfiguring. The uploader computes the SHA-512 hash for the `API-SECRET` header.

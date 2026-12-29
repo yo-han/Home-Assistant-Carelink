@@ -281,7 +281,7 @@ class TestNightscoutDataTransformation:
                 "device": "MMT-1780",
                 "created_at": created_at,
                 "pump": {
-                    "battery": {"status": "NORMAL", "voltage": 100},
+                    "battery": {"percent": 75},
                     "status": {"status": "NORMAL", "suspended": False},
                     "reservoir": 50,
                     "iob": {"bolusiob": 2.5},
@@ -390,6 +390,75 @@ class TestNightscoutDataTransformation:
         assert entry["direction"] == "null"
 
     @pytest.mark.parametrize(
+        ("pump_level", "phone_level"),
+        [(42, 85), (42, 50), (5, 50), (0, 100), (100, 0), (12.5, None)],
+    )
+    async def test_device_status_uses_only_pump_battery(
+        self, mock_nightscout_uploader, posted_entries, pump_level, phone_level
+    ):
+        """A missing or changing phone battery must not affect pump status."""
+        data = {
+            "medicalDeviceInformation": {"modelNumber": "MMT-1780"},
+            "pumpBatteryLevelPercent": pump_level,
+            "systemStatusMessage": "SUSPENDED",
+            "pumpSuspended": True,
+            "lastConduitDateTime": "2024-01-15T12:00:00Z",
+            "reservoirRemainingUnits": 50,
+            "activeInsulin": {"amount": 2.5},
+        }
+        if phone_level is not None:
+            data.update(conduitBatteryStatus="NORMAL", conduitBatteryLevel=phone_level)
+
+        await mock_nightscout_uploader.send_recent_data(data, UTC)
+        assert posted_entries == [
+            (
+                "https://nightscout.example.com/api/v1/devicestatus",
+                {
+                    "device": "MMT-1780",
+                    "created_at": "2024-01-15T12:00:00+00:00",
+                    "pump": {
+                        "battery": {"percent": pump_level},
+                        "status": {"status": "SUSPENDED", "suspended": True},
+                        "reservoir": 50,
+                        "iob": {"bolusiob": 2.5},
+                    },
+                },
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "level",
+        [
+            None,
+            False,
+            True,
+            -1,
+            101,
+            255,
+            "42",
+            {},
+            float("nan"),
+            float("inf"),
+            -float("inf"),
+        ],
+    )
+    async def test_invalid_pump_battery_does_not_fall_back_to_phone(
+        self, mock_nightscout_uploader, posted_entries, level
+    ):
+        """A bad percentage leaves the rest of the device status intact."""
+        data = {
+            "medicalDeviceInformation": {"modelNumber": "MMT-1780"},
+            "pumpBatteryLevelPercent": level,
+            "conduitBatteryStatus": "NORMAL",
+            "conduitBatteryLevel": 85,
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+        }
+        await mock_nightscout_uploader.send_recent_data(data, UTC)
+        [(_, status)] = posted_entries
+        assert status["pump"] == {"status": {"status": "NORMAL", "suspended": False}}
+
+    @pytest.mark.parametrize(
         ("carelink_values", "expected_pump_values"),
         [
             (
@@ -436,6 +505,7 @@ class TestNightscoutDataTransformation:
         [(url, status)] = posted_entries
         assert url == "https://nightscout.example.com/api/v1/devicestatus"
         pump = status["pump"]
+        assert "battery" not in pump
         pump_values = {key: pump[key] for key in ("reservoir", "iob") if key in pump}
         assert pump_values == expected_pump_values
 
@@ -1075,7 +1145,7 @@ async def test_batch_results_and_retries(
             "device": "MMT-1780",
             "created_at": "2024-01-15T12:00:00+00:00",
             "pump": {
-                "battery": {"status": "NORMAL", "voltage": 100},
+                "battery": {"percent": 75},
                 "status": {"status": "NORMAL", "suspended": False},
                 "reservoir": 50,
             },
