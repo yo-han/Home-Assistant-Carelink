@@ -222,7 +222,7 @@ The integration retries failed records on the next poll if CareLink still suppli
 
 - [Medtronic Guardian Connect CGM](https://hcp.medtronic-diabetes.com.au/guardian-connect) (*to be confirmed*)
 - [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
-- [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system) ([Simplera Sync pairing unconfirmed](#minimed-780g-with-simplera-sync))
+- [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system) (unconfirmed pairings with [Simplera Sync](#minimed-780g-with-simplera-sync) and [Instinct](#minimed-780g-with-instinct-by-abbott))
 
 ### MiniMed 780G with Simplera Sync
 
@@ -238,6 +238,20 @@ The integration retries failed records on the next poll if CareLink still suppli
 | Transmitter battery | The disposable sensor had no percentage and triggered no low-battery action. A rechargeable transmitter on the same simulated pump reported a percentage and triggered the action. |
 
 A comparison with CareLink Connect on a paired 780G is still needed. For [#233](https://github.com/yo-han/Home-Assistant-Carelink/issues/233), compare consecutive readings in both apps. Report only whether the measurement times advanced and whether glucose, units and trend matched. Keep readings, times, screenshots, identifiers and login files private.
+
+### MiniMed 780G with Instinct by Abbott
+
+**Home Assistant compatibility remains unconfirmed.** [MiniMed lists Instinct by Abbott](https://www.minimed.com/en-us/products/minimed-780g-insulin-pump-system) for the US 780G. The HTTP 206 report in [#117](https://github.com/yo-han/Home-Assistant-Carelink/issues/117) predates the [updated request format](https://github.com/yo-han/Home-Assistant-Carelink/pull/161). We still need a comparison with a linked US care partner account using the current integration.
+
+[Simulated US responses](tests/test_instinct.py) show how to distinguish three cases.
+
+- **Failed refresh.** HTTP 206 made the reading unavailable. Polling resumed automatically when valid data returned. A missing account link caused a separate failure with a Home Assistant repair.
+- **Empty report.** With an empty patient record, **CareLink refresh** showed `success` and **Last glucose update** showed `unknown`. **Nightscout upload** showed `failure` because there was no device status to send.
+- **Stale reading.** **Last connection update** advanced while **Last glucose update** stayed the same. **Reading delayed** cleared when a fresh measurement arrived, even with the same glucose value.
+
+Both simulated 780G configurations produced two consecutive glucose updates in mg/dL and mmol/L with the expected trend. Both reported pump and phone battery levels. Only the rechargeable configuration reported a transmitter battery level. The disposable format is an assumption until a real Instinct pairing is checked.
+
+For [#234](https://github.com/yo-han/Home-Assistant-Carelink/issues/234), compare three consecutive readings for the same person in CareLink Connect and Home Assistant. Report only whether both updates advanced and whether glucose, units and trend agreed, or which case above you saw. Keep readings, times, account details, screenshots, logs and login files private.
 
 ### Checking MiniMed 770G updates
 
@@ -264,7 +278,7 @@ The device page, **Model number** sensor and [battery triggers](#battery-trigger
 
 Valid glucose and pump battery readings remain available in all four cases. Check automations that use **Model number** or the two optional battery triggers after upgrading.
 
-The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. The 780G with [Instinct](https://github.com/yo-han/Home-Assistant-Carelink/issues/234) and newer pumps such as [MiniMed Flex](https://github.com/yo-han/Home-Assistant-Carelink/issues/235) still need separate confirmation.
+The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. Newer pumps such as [MiniMed Flex](https://github.com/yo-han/Home-Assistant-Carelink/issues/235) still need separate confirmation.
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
 
