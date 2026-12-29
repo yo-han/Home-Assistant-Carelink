@@ -1,0 +1,25 @@
+_:
+  fields:
+    type:
+      required: true
+      default: readings
+      selector:
+        select:
+          options:
+            - readings
+    timestamp:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: sensor
+              device_class: timestamp
+    delay:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+              device_class: problem

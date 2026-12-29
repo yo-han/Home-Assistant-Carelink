@@ -1,0 +1,58 @@
+blueprint:
+  name: CareLink reading updates
+  description: >
+    Select Last glucose update and Reading delayed from the same CareLink device.
+    Add only the actions you want to run. The first valid measurement after startup or reload sets the baseline.
+  domain: automation
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    timestamp:
+      name: Last glucose update
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: sensor
+              device_class: timestamp
+    delay:
+      name: Reading delayed
+      selector:
+        entity:
+          filter:
+            - integration: carelink
+              domain: binary_sensor
+              device_class: problem
+    on_reading:
+      name: New reading
+      description: Runs when the measurement time advances, even if the value stays the same.
+      default: []
+      selector:
+        action: {}
+    on_delay:
+      name: Delay started
+      description: Runs once when the delay starts.
+      default: []
+      selector:
+        action: {}
+    on_recovery:
+      name: Readings resumed
+      description: Runs once when fresh readings resume after a delay.
+      default: []
+      selector:
+        action: {}
+
+mode: queued
+triggers:
+  - trigger: carelink
+    type: readings
+    timestamp: !input timestamp
+    delay: !input delay
+actions:
+  - choose:
+      - conditions: '{{ trigger.change == "reading" }}'
+        sequence: !input on_reading
+      - conditions: '{{ trigger.change == "delay" }}'
+        sequence: !input on_delay
+      - conditions: '{{ trigger.change == "recovery" }}'
+        sequence: !input on_recovery
