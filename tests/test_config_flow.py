@@ -103,10 +103,10 @@ async def test_reading_delay_field(flow, step):
     assert schema({"scan_interval": 60})["reading_delay_minutes"] == (
         15 if step == "user" else 25
     )
-    for delay in ("1", "1440"):
+    for delay in (1, 1440, "1", "1440"):
         data = schema({"scan_interval": 60, "reading_delay_minutes": delay})
         assert data["reading_delay_minutes"] == int(delay)
-    for delay in (0, -1, 1441, "invalid"):
+    for delay in (0, -1, 1441, 1.9, 1440.9, True, "invalid"):
         with pytest.raises(vol.Invalid):
             schema({"scan_interval": 60, "reading_delay_minutes": delay})
 

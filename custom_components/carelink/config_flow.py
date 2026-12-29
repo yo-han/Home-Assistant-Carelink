@@ -100,6 +100,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 description={"suggested_value": defaults.get(SCAN_INTERVAL, 60)},
             )
         ] = vol.All(vol.Coerce(int), vol.Range(min=30, max=300))
+        # Parse as text first so int() cannot truncate floats or accept True as 1.
         schema[
             vol.Required(
                 READING_DELAY_MINUTES,
@@ -107,7 +108,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     READING_DELAY_MINUTES, DEFAULT_READING_DELAY_MINUTES
                 ),
             )
-        ] = vol.All(vol.Coerce(int), vol.Range(min=1, max=1440))
+        ] = vol.All(vol.Coerce(str), vol.Coerce(int), vol.Range(min=1, max=1440))
         return vol.Schema(schema)
 
     async def _validate(
