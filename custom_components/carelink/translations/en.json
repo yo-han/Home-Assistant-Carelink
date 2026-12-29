@@ -81,7 +81,8 @@
       "cannot_connect": "Cannot reach CareLink. Check your connection and try again.",
       "invalid_nightscout": "Enter both a valid HTTP or HTTPS server URL and its API secret. Omit credentials, query parameters and fragments from the URL.",
       "nightscout_unreachable": "Cannot connect to Nightscout. Check the server URL, API secret and network, then try again.",
-      "unknown": "Setup could not finish. Try again or check the Home Assistant logs."
+      "unknown": "Setup could not finish. Try again or check the Home Assistant logs.",
+      "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination."
     },
     "abort": {
       "already_configured": "Device is already configured",
@@ -104,6 +105,12 @@
           }
         }
       }
+    }
+  },
+  "issues": {
+    "confirm_nightscout": {
+      "title": "Confirm the Nightscout destination",
+      "description": "Uploads are paused. CareLink readings still update. Reconfigure Carelink and enter the final server URL with the exact path and API secret to resume uploads. Turn off uploads to remove the destination."
     }
   }
 }

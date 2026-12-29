@@ -41,6 +41,19 @@ def printdbg(msg):
         print(msg)
 
 
+def nightscout_needs_confirmation(config):
+    """Do not silently change a destination validated with an older client."""
+    url = config.get("nightscout_url")
+    if not url or not config.get("nightscout_api"):
+        return False
+    try:
+        current = httpx.URL(url)
+        previous = httpx.URL(url.lower())
+    except httpx.InvalidURL:
+        return True
+    return current != previous and config.get("nightscout_path_confirmed") is not True
+
+
 class NightscoutUploader:
     """Nightscout Uploader library"""
 
