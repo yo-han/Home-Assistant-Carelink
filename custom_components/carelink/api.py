@@ -299,6 +299,10 @@ class CarelinkClient:
                 raise CarelinkUnavailable
             if not await self.__refresh_token(self.__session_config, self.__token_data):
                 return None
+            # These candidates have no saved renewal to retry on the next poll.
+            # The refresh-attempt guard above bounds this to one extra request.
+            if self.__validation_only or self.__checking_shared:
+                return await self.__get_data(path, query_params, request_body)
         except (httpx.RequestError, ValueError) as error:
             printdbg(f"CareLink request failed: {type(error).__name__}")
         raise CarelinkUnavailable

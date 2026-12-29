@@ -69,6 +69,8 @@ async def service(tmp_path, mock_token_data, mock_recent_data):
         )
         requests.append((key, request))
         result = responses[key]
+        if callable(result):
+            result = result(request)
         if isinstance(result, Exception):
             raise result
         if isinstance(result, int):
@@ -681,6 +683,62 @@ async def test_rejected_token_cannot_fall_back(coordinator, service, token_clock
     await coordinator.async_refresh()
     assert not coordinator.last_update_success
     assert [path for path, _ in requests] == ["/token"]
+
+
+@pytest.mark.parametrize("wizard", [True, False])
+@pytest.mark.parametrize("endpoint", ["/users/me", "/links/patients"])
+@pytest.mark.parametrize("second_status", [200, 401])
+async def test_candidate_retries_once_after_authorized_renewal(
+    wizard, endpoint, second_status, service, mock_token_data, tmp_path, monkeypatch
+):
+    """Use a renewed candidate now, keeping rejected credentials out of storage."""
+    client, responses, requests = service
+    saved = tmp_path / "carelink_logindata_sample.json"
+    shared = tmp_path / "carelink_logindata.json"
+    original = shared.read_bytes()
+    if not wizard:
+        saved.write_bytes(original)
+        os.utime(saved, (1000, 1000))
+    updated = {
+        **mock_token_data,
+        "access_token": mock_token_data["access_token"] + "-renewed",
+        "refresh_token": "renewed",
+    }
+    responses["/token"] = updated
+    valid = responses[endpoint]
+
+    def require_new_token(request):
+        if request.headers["authorization"] != "Bearer " + updated["access_token"]:
+            return 401
+        return valid if second_status == 200 else second_status
+
+    responses[endpoint] = require_new_token
+    if wizard:
+        monkeypatch.setattr(
+            type(client), "async_client", AsyncMock(return_value=client._async_client)
+        )
+        flow = config_flow.ConfigFlow()
+        flow.hass = HomeAssistant(str(tmp_path))
+        result = await flow.async_step_shared({})
+        if second_status == 200:
+            assert result["step_id"] == "settings"
+            done = await flow.async_step_settings({"scan_interval": 60})
+            assert done["data"]["login_data"] == updated
+        else:
+            assert result["errors"]["base"] == "cannot_connect"
+        assert not saved.exists()
+    elif second_status == 200:
+        assert await client.login()
+        assert await client.login()
+        assert json.loads(saved.read_text()) == updated
+    else:
+        with pytest.raises(api.CarelinkUnavailable):
+            await client.login()
+        assert saved.read_bytes() == original
+    assert shared.read_bytes() == original
+    paths = [path for path, _ in requests]
+    assert paths.count("/token") == 1
+    assert paths.count(endpoint) == 2
 
 
 @pytest.mark.parametrize("source", ["upload", "manual", "shared"])
