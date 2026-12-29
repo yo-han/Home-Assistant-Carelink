@@ -215,6 +215,18 @@ alert_color: amber
 pulse: true
 ```
 
+## Automate reading updates
+
+The optional **CareLink reading updates** blueprint works with Home Assistant 2024.12 or later and the CareLink integration that includes the readings trigger.
+
+1. Go to **Settings → Automations & scenes → Blueprints → Import blueprint**. Paste the [blueprint URL](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/blueprints/automation/carelink/readings.yaml), select **Preview**, then **Import blueprint**.
+2. Open **CareLink reading updates**. Select **Last glucose update** and **Reading delayed** from the same device.
+3. Choose any of the three actions and save. All three are empty by default. For example, under **Delay started**, add **Persistent notification: Create** with the message “Updates are delayed.” Under **Readings resumed**, use “Updates have resumed.” Leave **New reading** empty to receive only those two local notifications.
+
+**New reading** runs once for each newer valid measurement time seen by the automation, even when the value stays the same. Duplicate and older readings are ignored. **Delay started** runs once per interruption. **Readings resumed** runs once on a newer, fresh reading, which can also trigger **New reading**. Missing data or a connection failure alone never signals recovery.
+
+The first valid snapshot after startup or reload sets the baseline without running actions. If the delay is still active, the automation waits for recovery. It keeps this information in memory and leaves Recorder settings unchanged. It uses the normal CareLink poll, so detection may take up to one more scan interval (60 seconds by default) when polling succeeds. It makes no extra API requests.
+
 ## Enable debug logging
 
 The [logger](https://www.home-assistant.io/integrations/logger/) integration lets you define the level of logging activities in Home Assistant. Turning on debug mode will show more information about unsupported devices in your logbook.
