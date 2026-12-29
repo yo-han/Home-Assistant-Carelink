@@ -216,6 +216,8 @@ class CarelinkClient:
         self.__token_rejected = False
 
         # Session info
+        # Older forms let direct accounts enter their own username here.
+        self.__legacy_patient_id = carelink_patient_id if selected_key is None else None
         self.__selected_key = (
             patient_key(carelink_patient_id) if carelink_patient_id else selected_key
         )
@@ -530,10 +532,15 @@ class CarelinkClient:
         if is_partner:
             if not await self.__check_links():
                 return False
-        elif self.__selected_key is not None:
-            raise CarelinkLinkUnavailable
-        elif user["role"] not in ("PATIENT", "PATIENT_OUS"):
-            raise CarelinkUnavailable
+        else:
+            if user["role"] not in ("PATIENT", "PATIENT_OUS"):
+                raise CarelinkUnavailable
+            if (
+                self.__selected_key is not None
+                and self.__legacy_patient_id != details["preferred_username"]
+            ):
+                raise CarelinkLinkUnavailable
+            self.__carelink_patient_id = None
         self.__session_role = "carepartner" if is_partner else "patient"
         self.__session_username = details["preferred_username"]
         return True

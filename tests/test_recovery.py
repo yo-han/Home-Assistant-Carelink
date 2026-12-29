@@ -1008,6 +1008,57 @@ async def test_single_active_link_persisted_without_prompt(
     assert requests[-1][0] == "/links/patients"
 
 
+@pytest.mark.parametrize("role", ["PATIENT", "PATIENT_OUS"])
+async def test_legacy_direct_account_with_own_username(
+    role, link_flow, service, tmp_path, monkeypatch
+):
+    """The old form allowed a direct account to fill in its own username."""
+    _, responses, requests = service
+    responses["/users/me"] = {"role": role}
+    original = {"scan_interval": 60, "patientId": "testuser"}
+    upgraded = create_client(original, str(tmp_path), "my_entry")
+    assert await upgraded.login()
+    assert await upgraded.get_recent_data()
+    request = json.loads(requests[-1][1].content)
+    assert request["role"] == "patient" and request["username"] == "testuser"
+    assert "patientId" not in request
+
+    monkeypatch.setattr(link_flow.hass, "config_entries", MagicMock())
+    entry = link_flow.hass.config_entries.async_get_entry.return_value
+    entry.data = original
+    entry.entry_id = "my_entry"
+    link_flow.context = {"entry_id": entry.entry_id}
+    save = MagicMock(return_value={"type": "abort", "reason": "reconfigure_successful"})
+    monkeypatch.setattr(link_flow, "async_update_reload_and_abort", save)
+    form = await link_flow.async_step_reconfigure()
+    settings = form["data_schema"]({})
+    result = await link_flow.async_step_reconfigure(settings)
+    assert result["reason"] == "reconfigure_successful"
+    save.assert_called_once()
+    assert "/links/patients" not in [path for path, _ in requests]
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"patientId": "TestUser"},
+        {"patientId": "other"},
+        {"patient_key": api.patient_key("testuser")},
+        {"patientId": "testuser", "patient_key": api.patient_key("other")},
+    ],
+)
+async def test_direct_account_never_adopts_a_partner_selection(
+    selection, link_flow, service, tmp_path
+):
+    _, responses, requests = service
+    responses["/users/me"] = {"role": "PATIENT"}
+    client = create_client(selection, str(tmp_path), "my_entry")
+    with pytest.raises(api.CarelinkLinkUnavailable):
+        await client.login()
+    assert requests[-1][0] == "/users/me"
+    assert "/display/message" not in [path for path, _ in requests]
+
+
 async def test_patient_account_skips_selection(link_flow, service, tmp_path):
     _, responses, requests = service
     responses["/users/me"] = {"role": "PATIENT"}
