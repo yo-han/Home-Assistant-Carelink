@@ -15,6 +15,8 @@ See glucose readings, trends and pump data from [Medtronic CareLink](https://car
 
 ## Installation
 
+**Requires Home Assistant 2024.12.0 or later.** Earlier releases of this integration advertised 2023.1.0, but Home Assistant versions before 2024.12 lack the blood glucose sensor class used by CareLink. If you run an older version, update Home Assistant before installing this release. Existing entries on supported versions need no changes.
+
 The **Carelink Integration** is in **Settings → Marketplace**. The **Carelink Token Generator** is a separate app under **Settings → Apps** on Home Assistant OS. Add the repository URL only in the app store.
 
 **Already installed Carelink from the Marketplace?** Get your login data in step 1, then skip to step 3. You can close the setup form and reopen it later.
