@@ -298,6 +298,14 @@ The optional **CareLink reading updates** blueprint works with Home Assistant 20
 
 The first valid snapshot after startup or reload sets the baseline without running actions. If the delay is still active, the automation waits for recovery. It keeps this information in memory and leaves Recorder settings unchanged. It uses the normal CareLink poll, so detection may take up to one more scan interval (60 seconds by default) when polling succeeds. It makes no extra API requests.
 
+## Download diagnostics
+
+On Home Assistant 2026.5 or later, sign in as an administrator. Open **Settings → Devices & services → Carelink**, find the configuration you want to check and choose **⋮ → Download diagnostics**. Earlier supported releases can still use the integration and its status sensors.
+
+Open the JSON file locally. Under `data`, look for the setup state, polling interval in seconds, CareLink refresh result and Nightscout upload result. A failed refresh can coexist with a previous successful upload. The download uses current status and does not contact either service.
+
+**Review the entire file before sharing it.** Home Assistant adds its own system and integration details, including software versions, public documentation links, setup timings and applicable Repairs. These can include Repairs for other CareLink configurations. Rename the file before sharing it because Home Assistant includes a local configuration ID in the filename. Share only the fields needed to explain the problem. CareLink does not send this file anywhere. Never attach a login file or raw CareLink response to an issue.
+
 ## Enable debug logging
 
 The [logger](https://www.home-assistant.io/integrations/logger/) integration lets you define the level of logging activities in Home Assistant. Turning on debug mode will show more information about unsupported devices in your logbook.

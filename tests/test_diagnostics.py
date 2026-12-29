@@ -1,0 +1,186 @@
+"""Verify the CareLink allowlist and Home Assistant's complete diagnostics response."""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from homeassistant import bootstrap, loader
+from homeassistant.components import diagnostics as ha_diagnostics
+from homeassistant.components import http
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import issue_registry as ir
+
+from custom_components.carelink import diagnostics, repair_id
+from custom_components.carelink.const import (
+    COORDINATOR,
+    DOMAIN,
+    NightscoutStatus,
+    RefreshStatus,
+)
+
+
+def _entry(marker, interval):
+    return SimpleNamespace(
+        entry_id=f"entry-{marker}",
+        domain=DOMAIN,
+        state=ConfigEntryState.LOADED,
+        title=f"title-{marker}",
+        unique_id=f"person-{marker}",
+        data={
+            "scan_interval": interval,
+            "patientId": f"person-{marker}",
+            "nightscout_url": f"https://{marker}.invalid",
+            "nightscout_api": f"secret-{marker}",
+            "login_data": {"access_token": f"token-{marker}"},
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        ConfigEntryState.NOT_LOADED,
+        ConfigEntryState.SETUP_RETRY,
+        ConfigEntryState.SETUP_ERROR,
+    ],
+)
+async def test_no_coordinator(state):
+    entry = _entry("private", 60)
+    entry.state = state
+    entry.data = {"scan_interval": "private"}
+    assert await diagnostics._entry_snapshot(SimpleNamespace(data={}), entry) == {
+        "entry_state": state.value,
+        "poll_interval_seconds": None,
+        "carelink_refresh": "not_run",
+        "nightscout_upload": "disabled",
+    }
+
+
+@pytest.mark.parametrize("outcome", list(NightscoutStatus))
+async def test_upload_states_and_unexpected_values(outcome):
+    entry = _entry("private", 60)
+    coordinator = SimpleNamespace(
+        refresh_status="private-failure", nightscout_status=outcome
+    )
+    hass = SimpleNamespace(data={DOMAIN: {entry.entry_id: {COORDINATOR: coordinator}}})
+    result = await diagnostics._entry_snapshot(hass, entry)
+    assert result["carelink_refresh"] == "not_run"
+    assert result["nightscout_upload"] == outcome.value
+    coordinator.nightscout_status = "private-error"
+    assert (await diagnostics._entry_snapshot(hass, entry))[
+        "nightscout_upload"
+    ] == "not_run"
+
+
+async def test_complete_download(tmp_path):
+    """Use Core's admin check, manifest, metadata, issue filter and JSON encoder."""
+    handler = getattr(diagnostics, "async_get_config_entry_diagnostics", None)
+    if (MAJOR_VERSION, MINOR_VERSION) < (2026, 5):
+        assert handler is None
+        return
+    assert callable(handler)
+    root = Path(__file__).resolve().parents[1]
+    (tmp_path / "custom_components").symlink_to(
+        root / "custom_components", target_is_directory=True
+    )
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config.skip_pip = True
+    try:
+        with patch.object(bootstrap, "DEFAULT_INTEGRATIONS", set()):
+            assert await bootstrap.async_from_config_dict({}, hass) is hass
+        await hass.async_start()
+        entries = [_entry("private-alpha", 60), _entry("private-beta", 120)]
+        by_id = {entry.entry_id: entry for entry in entries}
+        hass.data[DOMAIN] = {}
+        for entry in entries:
+            hass.data[DOMAIN][entry.entry_id] = {
+                COORDINATOR: SimpleNamespace(
+                    refresh_status=RefreshStatus.SUCCESS,
+                    nightscout_status=NightscoutStatus.SUCCESS,
+                    last_exception=ValueError(entry.title),
+                    data={
+                        entry.title: {
+                            "sg": 123456789,
+                            "serial": entry.unique_id,
+                            "treatment": "private-bolus",
+                            "alarm": "private-warning",
+                            "timestamp": "2088-01-02T03:04:05Z",
+                        }
+                    },
+                )
+            }
+        other = hass.data[DOMAIN][entries[1].entry_id][COORDINATOR]
+        other.refresh_status = RefreshStatus.FAILURE
+        other.nightscout_status = NightscoutStatus.PARTIAL_FAILURE
+        ir.async_create_issue(
+            hass,
+            "homeassistant",
+            "private-reauth",
+            is_fixable=True,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="reauth",
+            translation_placeholders={"name": entries[1].title},
+        )
+        issue_id = repair_id("link", entries[1].entry_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="link_unavailable",
+            translation_placeholders={"name": entries[1].title},
+            data={"reason": "private-exception"},
+        )
+        hass.data[ha_diagnostics.DOMAIN] = ha_diagnostics.DiagnosticsData(
+            platforms={
+                DOMAIN: ha_diagnostics.DiagnosticsPlatformData(
+                    config_entry_diagnostics=handler,
+                    device_diagnostics=None,
+                )
+            }
+        )
+        view = ha_diagnostics.DownloadDiagnosticsView()
+        request = MagicMock()
+        request.app = {http.KEY_HASS: hass}
+        request.__getitem__.return_value = SimpleNamespace(is_admin=False)
+        with pytest.raises(Unauthorized):
+            await view.get(request, "config_entry", entries[0].entry_id)
+        request.__getitem__.return_value = SimpleNamespace(is_admin=True)
+        with patch.object(
+            hass.config_entries, "async_get_entry", side_effect=by_id.get
+        ):
+            for entry, refresh, upload, interval in (
+                (entries[0], "success", "success", 60),
+                (entries[1], "failure", "partial_failure", 120),
+            ):
+                response = await view.get(request, "config_entry", entry.entry_id)
+                assert response.status == 200
+                payload = json.loads(response.text)
+                # Core includes all Repairs in the domain, even for the other entry.
+                (issue,) = payload["issues"]
+                assert issue["domain"] == DOMAIN
+                assert issue["issue_id"] == issue_id
+                assert issue["is_persistent"] is False
+                assert issue.get("config_entry_id") is None
+                assert issue.get("config_subentry_id") is None
+                assert "data" not in issue
+                assert "translation_placeholders" not in issue
+                assert payload["integration_manifest"]["version"]
+                assert payload["home_assistant"]["version"]
+                assert payload["data"] == {
+                    "poll_interval_seconds": interval,
+                    "entry_state": "loaded",
+                    "carelink_refresh": refresh,
+                    "nightscout_upload": upload,
+                }
+                for marker in ("private-", "123456789", "2088-01-02", ".invalid"):
+                    assert marker not in json.dumps(payload)
+    finally:
+        await hass.async_stop(force=True)
