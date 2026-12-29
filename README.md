@@ -1,132 +1,116 @@
-# Carelink Integration - Home Assistant
+# CareLink for Home Assistant
 
-Custom component for Home Assistant to interact the [Carelink platform by Medtronic](https://carelink.minimed.eu) with integrated Nightscout uploader. The api is mostly the works of [@ondrej1024](https://github.com/ondrej1024) who made
-the [Python port](https://github.com/ondrej1024/carelink-python-client) from another JAVA api.
+See glucose readings, trends and pump data from [Medtronic CareLink](https://carelink.minimed.eu) in Home Assistant. You can also upload readings and treatments to Nightscout.
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
-[!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/yohangithub)
+<!-- ha-marketplace:exclude-start -->
 
-![Carelink integration preview](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
+[Installation](#installation) · [Docker and Python](#other-ways-to-get-login-data) · [Nightscout](#nightscout) · [Supported devices](#supported-devices) · [Dashboard card](#dashboard-card)
 
-## Supported devices
+<!-- ha-marketplace:exclude-end -->
 
-- [Medtronic Guardian Connect CGM](https://hcp.medtronic-diabetes.com.au/guardian-connect) (*to be confirmed*)
-- [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
-- [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
+**Enjoying the integration?** If you'd like to say thanks, you can support my work here.
 
-## Installation using HACS
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/yohangithub)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-24292F?style=for-the-badge&logo=githubsponsors&logoColor=EA4AAA)](https://github.com/sponsors/yo-han)
 
-HACS is a community store for Home Assistant. You can install [HACS](https://github.com/custom-components/hacs) and then install `Carelink Integration` from the HACS store.
+## Installation
 
-Then you can install the integration [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=carelink)
+The **Carelink Integration** is in **Settings → Marketplace**. The **Carelink Token Generator** is a separate app under **Settings → Apps** on Home Assistant OS. Add the repository URL only in the app store.
 
-### Manual
+**Already installed Carelink from the Marketplace?** Get your login data in step 1, then skip to step 3. You can close the setup form and reopen it later.
 
-Copy the `custom_components/carelink` to your `custom_components` folder. Reboot Home Assistant and configure the 'Carelink' integration via the integrations page or press the blue button below.
+### 1. Get your CareLink login data
 
-[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=carelink)
+You'll need a CareLink account without MFA. For a MiniMed 7xxG pump, use a care partner account.
 
-## Integration Setup
+**Home Assistant Container** users can get login data with Docker or Python under **Other ways to get login data** below.
 
-### Carelink Login Data
-The needed information for the authentification process can either be provided as a shared seed file (`/config/carelink_logindata.json`), or entered during the initial setup of the integration.
-#### Get the data
-The Home Assistant Carelink Integration needs the initial login data stored in `/config/carelink_logindata.json` (shared seed). There are three ways to create this file:
+On **Home Assistant OS**, sign in as an administrator and add the app repository.
 
-##### Option 1: Home Assistant Add-on (Recommended)
+[![Add the Carelink Token Generator app repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fyo-han%2FHome-Assistant-Carelink)
 
-The easiest way to get your `logindata.json` is using the Carelink Token Generator add-on directly in Home Assistant. No technical knowledge required.
+To add it manually, go to **Settings → Apps → Install app → ⋮ → Repositories → Add**. Paste the following URL and select **Add**.
 
-1. Add this repository to your Home Assistant add-on store:
-   ```
-   https://github.com/yo-han/Home-Assistant-Carelink
-   ```
-
-2. Install the "Carelink Token Generator" add-on
-
-3. Configure your region (EU or US) and start the add-on
-
-4. Click "Open Web UI" and follow the login process
-
-5. The token file will be saved automatically to `/config/carelink_logindata.json` - you can then add the Carelink integration with empty fields
-
-For more details, see the [Add-on README](carelink-token-generator/README.md).
-
-##### Option 2: Docker Token Tool
-
-If you can't use the Home Assistant add-on, you can use our Docker-based token tool. This requires Docker to be installed on your computer.
-
-1. Navigate to the token-tool folder and set up your credentials:
-   ```bash
-   cd token-tool
-   cp .env.example .env
-   # Edit .env with your Carelink username and password
-   ```
-
-2. Run the tool:
-   ```bash
-   docker compose up --build
-   ```
-
-3. Open `http://localhost:6080/vnc.html?autoconnect=true` in your browser
-
-4. **Wait a few seconds** for your credentials to be auto-filled, then solve the CAPTCHA
-
-5. Download your token file from `http://localhost:8000/logindata.json` or find it in `./token-tool/output/`
-6. Copy it to your Home Assistant config directory as `/config/carelink_logindata.json`
-
-For more details and troubleshooting, see the [Token Tool README](token-tool/README.md).
-
-##### Option 3: Python Script
-
-Alternatively, you can run the login script directly on a PC with a screen.
-The login script from [@ondrej1024](https://github.com/ondrej1024)'s Carelink Python API, written by @palmarci (Pal Marci), was slightly modified and can be found here ["carelink_carepartner_api_login.py"](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/utils/carelink_carepartner_api_login.py).
-
-Simply run:
-
+```text
+https://github.com/yo-han/Home-Assistant-Carelink
 ```
+
+1. Back in the app store, search for **Carelink Token Generator** and select **Install**.
+2. On **Configuration**, set **Region** to `eu` or `us` and save. On **Info**, select **Start** and then **Open Web UI**.
+3. On your local network, select **Start Login Process** → **Open Browser Window**. Sign in to CareLink and complete any CAPTCHA.
+4. Wait for **Login successful!** The app saves `carelink_logindata.json` in your Home Assistant configuration folder. You can now stop the app.
+
+### 2. Install the integration
+
+<!-- ha-marketplace:exclude-start -->
+
+[![Open Carelink Integration in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=yo-han&repository=Home-Assistant-Carelink&category=integration)
+
+Home Assistant 2026.11 and later include the [Marketplace](https://www.home-assistant.io/integrations/marketplace/). You no longer need HACS.
+
+To find the integration manually, open **Settings → Marketplace** as an administrator. On first use, read and accept the warning. Search for `Carelink` and open **Carelink Integration** by **yo-han**.
+
+<!-- ha-marketplace:exclude-end -->
+
+Select **Install**, check the version and confirm with **Install**. Setup usually opens automatically. Restart Home Assistant if prompted.
+
+<!-- ha-marketplace:exclude-start -->
+
+**Manual installation**
+
+Copy the `custom_components/carelink` folder from the [latest release](https://github.com/yo-han/Home-Assistant-Carelink/releases/latest) into `custom_components` in your Home Assistant configuration folder. Restart Home Assistant and continue below.
+
+<!-- ha-marketplace:exclude-end -->
+
+### 3. Finish setup
+
+If the setup form is closed, go to **Settings → Devices & services → Add integration** and search for `Carelink`, or use this button.
+
+[![Start Carelink setup in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=carelink)
+
+- **Login data** — With `/config/carelink_logindata.json` in place, leave the token, client and MAG identifier fields empty. If you prefer manual entry, skip the file copy and enter the matching values from `logindata.json`.
+- **Patient ID** — If your care partner account follows multiple people, enter the patient's CareLink username. Leaving it blank selects the first active patient on the account.
+- **Scan interval** — Keep the default of 60 seconds or choose a value from 30 to 300 seconds.
+- **Nightscout** — For uploads, enter both the URL and the API secret. Otherwise leave both fields empty.
+
+Select **Submit** to connect your account.
+
+### Other ways to get login data
+
+Use either method on a computer you trust. Copy the resulting `logindata.json` into your Home Assistant configuration folder as `carelink_logindata.json`, then continue with step 2 or go straight to step 3 if you've already installed the integration. Keep the file private.
+
+#### Docker
+
+From the root of a fresh copy of this repository, create the settings file.
+
+```bash
+cd token-tool
+cp .env.example .env
+```
+
+For a US account, set `CARELINK_REGION=us` in `.env`. Then start the tool.
+
+```bash
+docker compose up --build
+```
+
+Open [the login window](http://localhost:6080/vnc.html?autoconnect=true), sign in and complete any CAPTCHA. The file is in `token-tool/output/logindata.json`. See the [Docker tool guide](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/token-tool/README.md) for troubleshooting.
+
+#### Python (existing setups)
+
+If you already have Firefox and a working environment for the [Python login script](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/utils/carelink_carepartner_api_login.py), run it from its folder. Add `--us` for a US account. For a new setup, use the app or Docker, as the script relies on older versions of its dependencies.
+
+```bash
 python carelink_carepartner_api_login.py
 ```
 
-You might need to install the following Python packages to satisfy the script's dependencies:
+Sign in to CareLink in Firefox and complete any CAPTCHA. The script writes `logindata.json` in the current folder.
 
-```
-- requests (pip install requests)
-- OpenSSL (pip install pyOpenSSL)
-- seleniumwire (pip install selenium-wire)
-- blinker vertion 1.7.0 (pip install blinker==1.7.0) (Issue documented here: seleniumbase/SeleniumBase#2782)
-```
+### How the integration manages login data
 
-For Windows environment the following packages need to be installed too:
+The shared file `/config/carelink_logindata.json` takes precedence over manually entered tokens. The integration copies it to `/config/carelink_logindata_<entry_id>.json` for each entry and refreshes the tokens automatically. If you generate a newer shared file, the integration picks it up. Older installations can still use `custom_components/carelink/logindata.json` as a fallback.
 
-```
-setuptools (pip install setuptools)
-packaging (pip install packaging)
-```
-
-The script opens a Firefox web browser (so make sure Firefox is installed on your machine) with the Carelink login page. You have to provide your Carelink patients or follower credentials (recommended) and solve the reCapcha.
-On successful completion of the login, the data file will be created with the following structure:
-
-![grafik](https://github.com/sedy89/Home-Assistant-Carelink/assets/65983953/35a60542-03fc-4deb-a14c-c96b0155bdd4)
-
-#### Provide the data
-Either the content of the `logindata.json` file can be taken over into the setup of the HA Carelink integration, or the entire file can be placed at `/config/carelink_logindata.json` (shared seed).
-
-![grafik](https://github.com/sedy89/Home-Assistant-Carelink/assets/65983953/0a1d8773-7905-4fec-9bff-b3a0f01817b9)
-
-All parameters during setup are optional and a provided shared seed file will have a higher priority and overwrite the manual configuration.
-If the file was placed at `/config/carelink_logindata.json` before the integration setup was started in Home Assistant, all parameters during the setup can stay empty.
-The integration will copy the shared seed into an entry-specific file at `/config/carelink_logindata_<entry_id>.json`.
-If you regenerate tokens, the integration will update the entry-specific file when the shared seed is newer.
-Legacy installs that still use `custom_components/carelink/logindata.json` will be handled as a fallback.
-With those information, the Home Assistant Carelink Integration will be able to automatically refresh the login data when it expires.
-It should be able to do so within one week of the last refresh.
-
-### Scan Interval
-The scan interval of the integration can be configured during the integration setup.
-User can configure anything between 30 and 300 seconds. Default is 60 seconds.
-
-### Nightscout
+## Nightscout
 
 The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
 
@@ -135,7 +119,8 @@ Enter your Nightscout URL and API secret. The uploader computes the SHA-512 hash
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
 Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.
 
-#### Uploaded data
+### Uploaded data
+
 - DeviceStatus
 - Glucose entries
 - The newest valid glucose entry uses CareLink's `lastSGTrend`, mapped to Nightscout's direction values. Older entries retain calculated directions using timestamp-ordered readings; unsupported CareLink values are sent as `NOT COMPUTABLE` and logged.
@@ -146,9 +131,17 @@ Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `io
 - Alerts
 - Messages
 
+## Supported devices
+
+- [Medtronic Guardian Connect CGM](https://hcp.medtronic-diabetes.com.au/guardian-connect) (*to be confirmed*)
+- [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
+- [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
+
+![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
+
 ## Dashboard card
 
-To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) (HACS) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.
+To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.
 
 ![SugarTV Card in a wide and a tall dashboard slot](https://raw.githubusercontent.com/wiltodelta/homeassistant-sugartv-card/v0.17.1/sugartv-card-layouts.png)
 
@@ -175,3 +168,7 @@ logger:
 - Guardian Connect CGM inside US: **not tested yet!** (possibly a care partner account)
 - 7xxG pump outside US: care partner account (same as for Medtronic CareLink Connect app)
 - 7xxG pump inside US: care partner account (same as for Medtronic CareLink Connect app)
+
+## Credits
+
+This integration builds on the [CareLink Python client](https://github.com/ondrej1024/carelink-python-client) by [@ondrej1024](https://github.com/ondrej1024) and the login script by Pal Marci (@palmarci).
