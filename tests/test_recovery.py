@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import inspect
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntries, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import device_registry, entity_registry, update_coordinator
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -686,6 +687,90 @@ async def test_proactive_refresh_outage(coordinator, service, token_clock, remai
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data["last_sg_mgdl"] == 125
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("setup", [True, False])
+@pytest.mark.parametrize("delay", [120, 900])
+async def test_retry_early_renewal_keeps_polling(
+    coordinator, service, token_clock, status, setup, delay
+):
+    """Only back off the token endpoint while the current session still works."""
+    _, responses, requests = service
+    if not setup:
+        await coordinator.async_refresh()
+        coordinator.uploader.send_recent_data.reset_mock()
+        requests.clear()
+    token_clock(900)
+    good = responses["/token"]
+    responses["/token"] = httpx.Response(status, headers={"Retry-After": str(delay)})
+    if setup:
+        await coordinator.async_config_entry_first_refresh()
+    else:
+        await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+    token_clock(901 - delay)
+    responses["/display/message"]["patientData"]["sgs"][0]["sg"] = 125
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 125
+    assert coordinator.uploader.send_recent_data.await_count == 2
+    assert [path for path, _ in requests].count("/token") == 1
+    token_clock(900 - delay)
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 2
+
+
+@pytest.mark.parametrize("reject", ["immediate", "later", "expired"])
+async def test_retry_renewal_becomes_required(
+    coordinator, service, token_clock, reject
+):
+    """Do not reuse a rejected token or move the provider deadline on every poll."""
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    coordinator.uploader.send_recent_data.reset_mock()
+    requests.clear()
+    token_clock(90)
+    good = responses["/token"]
+    endpoint = "/display/message"
+    data = responses[endpoint]
+    responses["/token"] = httpx.Response(503, headers={"Retry-After": "120"})
+    if reject == "immediate":
+        responses[endpoint] = 401
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success == (reject != "immediate")
+    if (
+        reject == "immediate"
+        and "retry_after" in inspect.signature(UpdateFailed).parameters
+    ):
+        assert coordinator.last_exception.retry_after == 120
+
+    requests.clear()
+    coordinator.uploader.send_recent_data.reset_mock()
+    if reject == "later":
+        responses[endpoint] = 401
+    token_clock(0 if reject == "expired" else 60)
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    if "retry_after" in inspect.signature(UpdateFailed).parameters:
+        assert coordinator.last_exception.retry_after == (
+            30 if reject == "expired" else 90
+        )
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    assert [path for path, _ in requests] == (
+        ["/links/patients", endpoint] if reject == "later" else []
+    )
+    token_clock(-30)
+    responses[endpoint] = data
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 1
+    coordinator.uploader.send_recent_data.assert_awaited_once()
 
 
 async def test_proactive_refresh_at_setup(coordinator, service, token_clock):
@@ -2158,3 +2243,108 @@ async def test_unexpected_upload_error_is_private(coordinator, caplog):
     assert coordinator.data["last_sg_mgdl"] == 120
     assert "Nightscout upload failed" in caplog.text
     assert "private-upload-error" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("header", "seconds"),
+    [
+        ("120", 120),
+        ("000120", 120),
+        ("0" * 5000 + "120", 120),
+        ("Tuesday, 01-Jan-30 00:02:00 GMT", 120),
+        ("Tue Jan  1 00:02:00 2030", 120),
+        ("Tuesday, 01-Jan-30 00:02:00", None),
+        ("Tue Jan 01 00:02:00 2030", None),
+        ("Wed Jan  1 00:02:00 2030", None),
+        ("Monday, 01-Jan-30 00:02:00 GMT", None),
+        ("Tue, 01 Jan 2030 00:02:00 +0000", None),
+        (" 030 ", 30),
+        ("86400", 86400),
+        ("Tue, 01 Jan 2030 00:02:00 GMT", 120),
+        ("Mon, 31 Dec 2029 23:59:59 GMT", None),
+        ("Tue, 01 Jan 2030 00:02:00", None),
+        ("Tue, 01 Jan 2030 00:02:00 GMT invalid", None),
+        ("0", None),
+        ("-30", None),
+        ("1.5", None),
+        ("86401", None),
+        ("1" * 5000, None),
+        ("60, 90", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_retry_delay(header, seconds):
+    now = datetime(2030, 1, 1, tzinfo=UTC)
+    assert api.retry_delay(header, now) == seconds
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["discovery", "/sso", "/users/me", "/links/patients", "/display/message", "/token"],
+)
+async def test_retry_after_first_setup(coordinator, service, endpoint, caplog):
+    """First-refresh delay support arrived later than normal retry support."""
+    caplog.set_level(logging.DEBUG)
+    _, responses, requests = service
+    if endpoint == "/token":
+        responses["/users/me"] = 401
+    responses[endpoint] = httpx.Response(
+        503, headers={"Retry-After": "120"}, text="private-retry-body"
+    )
+    with pytest.raises(ConfigEntryNotReady) as failure:
+        await coordinator.async_config_entry_first_refresh()
+    cause = failure.value.__cause__
+    assert isinstance(cause, UpdateFailed)
+    if "retry_after" in inspect.signature(UpdateFailed).parameters:
+        assert cause.retry_after == 120
+    if "retry_after" in inspect.signature(ConfigEntryNotReady).parameters:
+        assert failure.value.retry_after == 120
+    assert [path for path, _ in requests].count(endpoint) == 1
+    assert "private-retry-body" not in caplog.text
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("status", "hint", "expected"),
+    [(429, "120", 120), (503, "120", 120), (500, "120", 60), (503, "invalid", 60)],
+)
+async def test_retry_schedule(coordinator, service, status, hint, expected):
+    """The HA timer uses one delay, then resumes the normal poll interval."""
+    _, responses, requests = service
+    endpoint = "/display/message"
+    good = responses[endpoint]
+    await coordinator.async_refresh()
+    coordinator.config_entry.pref_disable_polling = False
+    unsubscribe = coordinator.async_add_listener(lambda: None)
+    try:
+        responses[endpoint] = httpx.Response(status, headers={"Retry-After": hint})
+        await coordinator.async_refresh()
+        assert type(coordinator.last_exception) is UpdateFailed
+        if "retry_after" not in inspect.signature(UpdateFailed).parameters:
+            expected = 60
+        timer = coordinator._unsub_refresh.__self__
+        assert timer.when() - coordinator.hass.loop.time() == pytest.approx(
+            expected, abs=1.1
+        )
+        responses[endpoint] = good
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert timer.cancelled()
+        timer = coordinator._unsub_refresh.__self__
+        assert timer.when() - coordinator.hass.loop.time() == pytest.approx(60, abs=1.1)
+        assert [path for path, _ in requests].count(endpoint) == 3
+        assert all(path != "/token" for path, _ in requests)
+    finally:
+        unsubscribe()
+
+
+async def test_retry_unreachable(coordinator, service, caplog):
+    caplog.set_level(logging.DEBUG)
+    _, responses, _ = service
+    responses["/display/message"] = httpx.ConnectError("private-server")
+    await coordinator.async_refresh()
+    assert type(coordinator.last_exception) is getattr(
+        update_coordinator, "UpdateFailedUnreachable", UpdateFailed
+    )
+    assert "private-server" not in caplog.text
