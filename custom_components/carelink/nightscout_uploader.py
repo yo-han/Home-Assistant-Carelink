@@ -4,15 +4,23 @@ import hashlib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 import aiofiles
 import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
-from .const import CARELINK_CODE_MAP, NightscoutStatus
-from .parser import insulin_units, percentage, pump_model, valid_glucose_reading
+from .const import NightscoutStatus
+from .parser import (
+    alarm_message,
+    insulin_units,
+    percentage,
+    pump_model,
+    valid_glucose_reading,
+)
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -74,6 +82,32 @@ class _UploadSummary:
         if self.accepted - {"devicestatus"}:
             return NightscoutStatus.SUCCESS
         return NightscoutStatus.NO_NEW_RECORDS
+
+
+@dataclass(frozen=True)
+class _Notification:
+    """Keep local deduplication keys separate from the outgoing note."""
+
+    payload: dict
+    fingerprint: str
+    previous: str
+    renamed: bool
+
+
+def _alarm_identity(code, message):
+    """Keep decimals distinct from integers, ignoring trailing fractional zeros."""
+    if type(code) in (int, float, str):
+        text = str(code).strip()
+        if isinstance(code, float):
+            # A JSON number such as 0.000001 can arrive in exponent notation.
+            text = format(Decimal(text), "f")
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text):
+            whole, point, fraction = text.partition(".")
+            digits = whole.lstrip("0") or "0"
+            if point or isinstance(code, float):
+                return f"decimal:{digits}.{fraction.rstrip('0')}"
+            return f"integer:{digits}"
+    return "message:" + message
 
 
 class NightscoutUploader:
@@ -138,7 +172,7 @@ class NightscoutUploader:
             self._async_client = None
 
     @staticmethod
-    def _compute_fingerprint(entry, data_type):
+    def _compute_fingerprint(entry, data_type, *, alarm_identity=None):
         """Compute a SHA-256 fingerprint for deduplication.
 
         Returns None for data types that should always be uploaded (devicestatus).
@@ -146,7 +180,14 @@ class NightscoutUploader:
         if data_type == "devicestatus":
             return None
 
-        if data_type == "treatments":
+        if alarm_identity is not None:
+            key_fields = (
+                "alarm",
+                entry["created_at"],
+                str(entry.get("glucose", "")),
+                alarm_identity,
+            )
+        elif data_type == "treatments":
             key_fields = (
                 str(entry.get("eventType", "")),
                 str(entry.get("created_at", "")),
@@ -277,12 +318,11 @@ class NightscoutUploader:
             dt = dt.replace(tzinfo=default_tz)
         return dt.astimezone(UTC)
 
-    async def _upload_batch(
-        self, summary: _UploadSummary, category, endpoint, convert, *args
-    ):
+    @staticmethod
+    def _convert_batch(summary, category, convert, *args):
         """Keep malformed CareLink data from blocking subsequent categories."""
         try:
-            entries = convert(*args)
+            return convert(*args)
         except Exception as error:
             summary.failed = True
             _LOGGER.debug(
@@ -290,8 +330,12 @@ class NightscoutUploader:
                 category,
                 exc_info=redacted_exception(error),
             )
-            return
+            return []
 
+    async def _upload_batch(
+        self, summary: _UploadSummary, category, endpoint, convert, *args
+    ):
+        entries = self._convert_batch(summary, category, convert, *args)
         if await self.__set_data(
             self.__nightscout_url, entries, endpoint, summary=summary
         ):
@@ -308,8 +352,12 @@ class NightscoutUploader:
         skipped = 0
         uploaded = 0
         try:
-            for entry in data:
-                fingerprint = self._compute_fingerprint(entry, data_type)
+            for item in data:
+                if isinstance(item, _Notification):
+                    entry, fingerprint = item.payload, item.fingerprint
+                else:
+                    entry = item
+                    fingerprint = self._compute_fingerprint(entry, data_type)
                 if fingerprint and fingerprint in self._seen_fingerprints:
                     skipped += 1
                     continue
@@ -349,6 +397,15 @@ class NightscoutUploader:
         printdbg(f"__set_data() {data_type}: uploaded={uploaded}, skipped={skipped}")
         return success
 
+    def _previous_note(self, code):
+        """Reproduce only the pre-upgrade cache key. Never send this label."""
+        if type(code) not in (int, float, str):
+            return "Unknown"
+        try:
+            return self.__getNote(alarm_message(int(code), unknown="Unknown"))
+        except (ValueError, OverflowError):
+            return self.__getNote(str(code)) if code else "Unknown"
+
     def _notification_entries(self, history, tz, kind):
         notifications = self._matching(
             history.get("clearedNotifications", []), "type", kind
@@ -356,16 +413,8 @@ class NightscoutUploader:
         result = []
         for msg in notifications:
             date, date_string = self.__getDataStringFromIso(msg["dateTime"], tz)
-            # Handle both numeric and string faultId values (Simplera sensor uses strings)
-            fault_id = msg.get("faultId")
-            try:
-                message_id = (
-                    CARELINK_CODE_MAP.get(int(fault_id), "Unknown")
-                    if fault_id is not None
-                    else "Unknown"
-                )
-            except (ValueError, TypeError):
-                message_id = str(fault_id) if fault_id else "Unknown"
+            code = msg.get("faultId")
+            message_id = alarm_message(code, unknown="Unknown")
 
             entry = {
                 "timestamp": date,
@@ -378,8 +427,41 @@ class NightscoutUploader:
                 entry["glucoseType"] = "sensor"
                 entry["glucose"] = float(info["sg"])
             entry["notes"] = self.__getNote(message_id)
-            result.append(entry)
+            previous = self._previous_note(code)
+            result.append(
+                _Notification(
+                    payload=entry,
+                    fingerprint=self._compute_fingerprint(
+                        entry,
+                        "treatments",
+                        alarm_identity=_alarm_identity(code, entry["notes"]),
+                    ),
+                    previous=self._compute_fingerprint(
+                        dict(entry, notes=previous), "treatments"
+                    ),
+                    renamed=previous != entry["notes"],
+                )
+            )
         return result
+
+    async def _upload_notifications(self, summary, history, timezone):
+        batches = [
+            self._convert_batch(
+                summary, kind, self._notification_entries, history, timezone, kind
+            )
+            for kind in ("ALARM", "MESSAGE", "ALERT")
+        ]
+        # A previous key can refer to either 105 or 105.5. Give the unchanged
+        # note first claim across all three kinds, without renewing its age.
+        notes = (note for batch in batches for note in batch)
+        for note in sorted(notes, key=lambda n: n.renamed):
+            saved = self._seen_fingerprints.pop(note.previous, None)
+            if saved is not None:
+                self._seen_fingerprints.setdefault(note.fingerprint, saved)
+        for batch in batches:
+            await self.__set_data(
+                self.__nightscout_url, batch, "treatments", summary=summary
+            )
 
     def __getNote(self, msg):
         return msg.replace("BC_SID_", "").replace("BC_MESSAGE_", "")
@@ -634,16 +716,7 @@ class NightscoutUploader:
 
         history = recent_data.get("notificationHistory")
         if history is not None:
-            for kind in ("ALARM", "MESSAGE", "ALERT"):
-                await self._upload_batch(
-                    summary,
-                    kind,
-                    "treatments",
-                    self._notification_entries,
-                    history,
-                    timezone,
-                    kind,
-                )
+            await self._upload_notifications(summary, history, timezone)
 
         await self._save_dedup_state()
         return summary.status
