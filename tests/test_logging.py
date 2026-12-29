@@ -10,11 +10,13 @@ from custom_components.carelink import (
     DOMAIN,
     UPLOADER,
     async_unload_entry,
-    get_active_notification,
-    get_last_marker,
-    get_sg,
 )
 from custom_components.carelink.config_flow import validate_input
+from custom_components.carelink.parser import (
+    get_active_notification,
+    get_last_marker,
+    latest_readings,
+)
 
 SAMPLE = "sample-170@example.invalid"
 
@@ -23,9 +25,9 @@ SAMPLE = "sample-170@example.invalid"
     ("parse", "args", "expected", "context"),
     [
         (
-            get_sg,
-            ([{"sensorState": "NO_ERROR_MESSAGE", "timestamp": SAMPLE}], 0),
-            None,
+            latest_readings,
+            ([{"sensorState": "NO_ERROR_MESSAGE", "timestamp": SAMPLE}],),
+            [],
             "sg data",
         ),
         (
@@ -56,7 +58,7 @@ async def test_validation_and_unload_errors_are_private(caplog, monkeypatch):
     uploader = AsyncMock()
     client.close.side_effect = RuntimeError(SAMPLE)
     uploader.close.side_effect = RuntimeError(SAMPLE)
-    monkeypatch.setattr(config_flow, "CarelinkClient", lambda *a, **kw: client)
+    monkeypatch.setattr(config_flow, "create_client", lambda *a, **kw: client)
     monkeypatch.setattr(config_flow, "NightscoutUploader", lambda *a: uploader)
     hass, entry = MagicMock(), MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)

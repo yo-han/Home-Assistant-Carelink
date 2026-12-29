@@ -1,81 +1,11 @@
 """Fixtures for Carelink tests."""
 
-import sys
 from typing import Any
-from unittest.mock import MagicMock
 
-import httpx2
 import pytest
 
-# Home Assistant aliases httpx to httpx2 at startup; the tests mock Home Assistant, so do it here.
-httpx2.alias_httpx()
-
-
-def _create_mock_modules() -> dict[str, MagicMock]:
-    """Create mock modules for homeassistant dependencies."""
-    mock_modules = {
-        "homeassistant": MagicMock(),
-        "homeassistant.components": MagicMock(),
-        "homeassistant.components.sensor": MagicMock(),
-        "homeassistant.components.binary_sensor": MagicMock(),
-        "homeassistant.config_entries": MagicMock(),
-        "homeassistant.const": MagicMock(),
-        "homeassistant.core": MagicMock(),
-        "homeassistant.data_entry_flow": MagicMock(),
-        "homeassistant.exceptions": MagicMock(),
-        "homeassistant.helpers": MagicMock(),
-        "homeassistant.helpers.entity": MagicMock(),
-        "homeassistant.helpers.entity_platform": MagicMock(),
-        "homeassistant.helpers.update_coordinator": MagicMock(),
-        "homeassistant.util": MagicMock(),
-        "homeassistant.util.dt": MagicMock(),
-    }
-
-    # Set up Platform enum mock
-    mock_modules["homeassistant.const"].Platform = MagicMock()
-    mock_modules["homeassistant.const"].Platform.SENSOR = "sensor"
-    mock_modules["homeassistant.const"].Platform.BINARY_SENSOR = "binary_sensor"
-
-    # Set up default timezone mock
-    mock_modules["homeassistant.util.dt"].DEFAULT_TIME_ZONE = "UTC"
-
-    # Set up HomeAssistantError mock
-    class MockHomeAssistantError(Exception):
-        """Mock HomeAssistant error."""
-
-    mock_modules["homeassistant.exceptions"].HomeAssistantError = MockHomeAssistantError
-
-    # Set up FlowResultType mock
-    mock_modules["homeassistant.data_entry_flow"].FlowResultType = MagicMock()
-    mock_modules["homeassistant.data_entry_flow"].FlowResultType.FORM = "form"
-    mock_modules[
-        "homeassistant.data_entry_flow"
-    ].FlowResultType.CREATE_ENTRY = "create_entry"
-
-    return mock_modules
-
-
-# Store original modules for cleanup
-_original_modules: dict[str, Any] = {}
-_mock_modules = _create_mock_modules()
-
-# Save originals and apply mocks
-for key in _mock_modules:
-    _original_modules[key] = sys.modules.get(key)
-sys.modules.update(_mock_modules)
-
-# Now we can import our modules
 from custom_components.carelink.api import CarelinkClient
 from custom_components.carelink.nightscout_uploader import NightscoutUploader
-
-
-def pytest_sessionfinish(session, exitstatus):
-    """Clean up sys.modules after test session."""
-    for key, original in _original_modules.items():
-        if original is None:
-            sys.modules.pop(key, None)
-        else:
-            sys.modules[key] = original
 
 
 @pytest.fixture
