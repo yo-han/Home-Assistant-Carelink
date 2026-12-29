@@ -293,14 +293,30 @@ def get_active_notification(last_alarm: dict, notifications: dict) -> dict | Non
     )
 
 
-def _alarm_message(fault_id: int | str | None) -> str:
-    if fault_id is None:
-        return "UNKNOWN"
-    try:
-        return const.CARELINK_CODE_MAP.get(int(fault_id), "UNKNOWN")
-    except (ValueError, TypeError):
+_INTEGER_CODE_RE = re.compile(r"^[+-]?\d+$")
+_DECIMAL_CODE_RE = re.compile(r"^[+-]?(?:\d+\.\d*|\.\d+)$")
+
+
+def alarm_message(fault_id: object, *, unknown: str = "UNKNOWN") -> str:
+    """Resolve a CareLink faultId without truncating decimal codes to legacy ints."""
+    if fault_id is None or isinstance(fault_id, bool):
+        return unknown
+    if isinstance(fault_id, int):
+        return const.CARELINK_CODE_MAP.get(fault_id, unknown)
+    if isinstance(fault_id, float):
+        # Decimal Flex identifiers must never be truncated to legacy integer codes.
+        return unknown
+    if isinstance(fault_id, str):
+        text = fault_id.strip()
+        if not text:
+            return unknown
+        if _INTEGER_CODE_RE.fullmatch(text):
+            return const.CARELINK_CODE_MAP.get(int(text), unknown)
+        if _DECIMAL_CODE_RE.fullmatch(text):
+            return unknown
         # Simplera sensors already supply a descriptive string.
-        return str(fault_id)
+        return text
+    return unknown
 
 
 def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
@@ -319,7 +335,7 @@ def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
     attributes = {
         **alarm,
         "dateTime": local,
-        "messageId": _alarm_message(alarm.get("faultId")),
+        "messageId": alarm_message(alarm.get("faultId")),
     }
     data[const.SENSOR_KEY_LAST_ALARM] = timestamp
     data[const.SENSOR_KEY_LAST_ALARM_ATTRS] = attributes
