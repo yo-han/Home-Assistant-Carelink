@@ -43,6 +43,30 @@ DESTINATIONS = {
 }
 
 
+def us_login(mock_token_data):
+    return {
+        **mock_token_data,
+        "access_token": test_recovery.token_with_payload(
+            exp=9999999999,
+            token_details={"country": "US", "preferred_username": "partner"},
+        ),
+    }
+
+
+def use_us_region(responses):
+    discovery = responses["discovery"]
+    discovery["supportedCountries"].append({"US": {"region": "US"}})
+    discovery["CP"].append(
+        {
+            **discovery["CP"][0],
+            "region": "US",
+            "baseUrlCareLink": "https://us-links.invalid",
+            "baseUrlCumulus": "https://us-data.invalid",
+        }
+    )
+    responses["/users/me"] = {"role": "CARE_PARTNER"}
+
+
 @pytest.fixture
 async def household(monkeypatch, service, mock_recent_data):
     client, responses, requests = service

@@ -171,7 +171,9 @@ For new selections, the entry stores a fingerprint of each chosen CareLink usern
 
 Review the [Nightscout percentage thresholds](https://nightscout.github.io/nightscout/setup_variables/#pump-pump-monitoring) `PUMP_WARN_BATT_P` and `PUMP_URGENT_BATT_P`. CareLink sends a reported 0%, but [some versions of the pump plugin](https://github.com/nightscout/cgm-remote-monitor/blob/c6a0d8ed65637bc90d3090e6e7a0f752041c57fd/lib/plugins/pump.js#L321-L327) can skip the display and alert at 0%.
 
-**Nightscout glucose uploads** now skip readings whose own sensor status is missing or invalid. You may see gaps during warm-up or a sensor change. This check requires no configuration and leaves existing Nightscout records unchanged.
+**Nightscout glucose uploads** skip readings without a valid sensor state, numeric glucose value or measurement time. You may see gaps during warm-up or a sensor change. This check requires no configuration and leaves existing Nightscout records unchanged.
+
+**Check automations and Nightscout dashboards after upgrading.** For all pump models, Home Assistant now shows the glucose trend as `unknown` when there is no usable glucose sample. Missing or invalid pump values can also show as `unknown` and be omitted from Nightscout. A single valid model code is enough for device status. When the [model is unclear](#how-home-assistant-identifies-a-pump), Nightscout skips device status and still receives valid glucose entries. Status uploads resume when the model is clear again.
 
 The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
 
@@ -185,7 +187,7 @@ Enter your Nightscout URL and API secret. For a new or replacement destination, 
 - Before adding a second person, set a direct server URL for each person. From then on, CareLink blocks all Nightscout redirects, even to a different path on the same host. This still applies if you later remove everyone except one person.
 - A direct URL without embedded credentials and with a lowercase path needs no change.
 
-The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
+The Nightscout uploader sends valid glucose readings and can add treatments with the amount of carbs and insulin.
 Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.
 
 ### Uploaded data
@@ -253,6 +255,21 @@ Both simulated 780G configurations produced two consecutive glucose updates in m
 
 For [#234](https://github.com/yo-han/Home-Assistant-Carelink/issues/234), compare three consecutive readings for the same person in CareLink Connect and Home Assistant. Report only whether both updates advanced and whether glucose, units and trend agreed, or which case above you saw. Keep readings, times, account details, screenshots, logs and login files private.
 
+### Switching from a 780G to a MiniMed Flex
+
+**Home Assistant compatibility remains unconfirmed for both pairings.** MiniMed documents [sharing via CareLink Connect](https://www.minimed.com/nl-nl/producten/minimed-flex-system) and identifies the Flex pump as [MMT-8062](https://www.minimed.com/content/dam/documents/user-guides/us/en-us/minimed-flex-user-guide.pdf.coredownload.inline.pdf#page=10). We have no live comparison for either region.
+
+| Region and sensor | What we tested | Still needed |
+| --- | --- | --- |
+| [Europe with Simplera Sync](https://news.minimed.com/2026-11-17-MiniMed-Launches-MiniMed-Flex-TM-%2C-its-Smallest-and-Most-Discrete-Insulin-Pump%2C-in-Europe) | Simulated Dutch care partner account | Compare three consecutive measurements locally |
+| [US with Instinct by Abbott](https://news.minimed.com/2026-08-17-MiniMeds-Smallest-App-Controlled-Insulin-Pump-Now-Shipping-with-the-Worlds-Smallest-Sensor) | Simulated US care partner account | Repeat the comparison independently |
+
+[The tests](tests/test_flex.py) assume both sensors use the existing CareLink data format. Home Assistant showed the expected measurement times, glucose in both units, trend, reservoir units, active insulin and suspension. A newer phone connection left an old glucose sample [delayed](#highlight-delayed-readings). The tests also checked uploads to a mock Nightscout server. Phone and transmitter battery levels remain unverified and show `unknown`.
+
+**Keep the existing CareLink entry** if you follow the same person. In the simulation, entity IDs, device assignments for both people and settings survived the switch and a reload. Check the linked person, the Nightscout destination if enabled, and **Last glucose update** before relying on existing automations. **Last connection update** alone cannot confirm a new measurement.
+
+For [#235](https://github.com/yo-han/Home-Assistant-Carelink/issues/235), report only the region and sensor, whether the measurement time advanced twice in both apps and which fields matched, differed or could not be checked. Keep values, times, identifiers, screenshots, logs and login files private.
+
 ### Checking MiniMed 770G updates
 
 **770G compatibility remains unconfirmed.** The [automated test](tests/test_770g.py) uses simulated CareLink replies for [six 770G model codes listed by Medtronic](https://www.medtronicdiabetes.com/res/img/pdfs/US-IPT-2200027-Zero-Basal-Unit-US-Patient-Letter.pdf#page=1). In Home Assistant, glucose, trend, pump suspension and pump battery follow those replies. Phone and transmitter battery levels stay `unknown`. A repeated measurement can become [delayed](#highlight-delayed-readings). Reconnecting with the same measurement leaves the delay active until a newer, fresh reading arrives.
@@ -278,7 +295,7 @@ The device page, **Model number** sensor and [battery triggers](#battery-trigger
 
 Valid glucose and pump battery readings remain available in all four cases. Check automations that use **Model number** or the two optional battery triggers after upgrading.
 
-The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. Newer pumps such as [MiniMed Flex](https://github.com/yo-han/Home-Assistant-Carelink/issues/235) still need separate confirmation.
+The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. See the [MiniMed Flex test results and limitations](#switching-from-a-780g-to-a-minimed-flex).
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
 

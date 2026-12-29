@@ -12,7 +12,6 @@ from custom_components.carelink import repair_id
 
 from . import test_multiple_links as links
 from .pump_780g import check_glucose, linked_780g, observe_notifications
-from .test_recovery import token_with_payload
 
 service = links.service
 household = links.household
@@ -22,29 +21,13 @@ LINKS = "/links/patients"
 
 @pytest.fixture
 def mock_token_data(mock_token_data):
-    return {
-        **mock_token_data,
-        "access_token": token_with_payload(
-            exp=9999999999,
-            token_details={"country": "US", "preferred_username": "partner"},
-        ),
-    }
+    return links.us_login(mock_token_data)
 
 
 @pytest.fixture
 async def pump(tmp_path, household, sensor_type):
     _, responses, _, _, _ = household
-    discovery = responses["discovery"]
-    discovery["supportedCountries"].append({"US": {"region": "US"}})
-    discovery["CP"].append(
-        {
-            **discovery["CP"][0],
-            "region": "US",
-            "baseUrlCareLink": "https://us-links.invalid",
-            "baseUrlCumulus": "https://us-data.invalid",
-        }
-    )
-    responses["/users/me"] = {"role": "CARE_PARTNER"}
+    links.use_us_region(responses)
     async with linked_780g(tmp_path, household, sensor_type) as pump:
         yield pump
 

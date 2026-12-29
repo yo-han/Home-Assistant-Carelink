@@ -18,6 +18,14 @@ Include this notice with the upgrade instructions.
 
 > **Nightscout glucose uploads** now skip readings whose own sensor status is missing or invalid. You may see gaps during warm-up or a sensor change. This check requires no configuration and leaves existing Nightscout records unchanged.
 
+## Release notes for the first version that includes the changes from #235
+
+Include this upgrade notice alongside the other Nightscout changes.
+
+> **Check dashboards and automations for all pump models.** Home Assistant shows an unknown trend when there is no usable glucose reading. Samples need their own valid sensor state, numeric value and measurement time. Missing or invalid reservoir, active insulin and suspension fields can appear as unknown and be omitted from Nightscout. A single valid pump model code now works for device status. A missing, invalid or conflicting model skips that status upload. Valid glucose entries still go through. The Nightscout result may show a partial failure until the model is clear again.
+>
+> **Switching from a 780G to a MiniMed Flex** with the same linked person requires no entry migration in our simulations. Keep your existing configuration and verify the person, destination and successive glucose times before using automations. We tested the existing data format with simulated EU and US accounts. Live compatibility remains unconfirmed for both Simplera Sync in Europe and Instinct in the US.
+
 ## Release steps
 
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.
