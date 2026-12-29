@@ -924,11 +924,46 @@ async def test_redirect_keeps_credential_and_body_on_origin(
                 is allowed
             )
     assert len(requests) == (2 if allowed else 1)
-    for request in requests:
+    for i, request in enumerate(requests):
         assert request.url.host == "nightscout.example.com"
         assert request.headers["API-SECRET"] == requests[0].headers["API-SECRET"]
-        assert request.method == method
-        assert request.content == (b'{"sgv": 123}' if method == "POST" else b"")
+        expected = "GET" if i and status in (301, 302, 303) else method
+        assert request.method == expected
+        assert request.content == (b'{"sgv": 123}' if expected == "POST" else b"")
+
+
+@pytest.mark.parametrize("status", [301, 302, 303])
+async def test_redirect_to_confirmation_does_not_repeat_upload(
+    mock_nightscout_uploader, status
+):
+    """Follow a POST with a bodyless GET and deduplicate the next poll."""
+    calls = []
+
+    def respond(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/api/v1/entries":
+            return httpx.Response(status, headers={"location": "/confirm"})
+        if request.method != "GET" or request.content:
+            return httpx.Response(405)
+        if request.url.path == "/confirm":
+            return httpx.Response(307, headers={"location": "/done"})
+        return httpx.Response(200)
+
+    uploader = mock_nightscout_uploader
+    entry = {"type": "sgv", "dateString": "2026-01-02T00:00:00Z", "sgv": 123}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        results = [
+            await uploader._NightscoutUploader__set_data(
+                "https://nightscout.example.com", [entry], "entries"
+            )
+            for _ in range(2)
+        ]
+    assert calls == [("POST", "/api/v1/entries"), ("GET", "/confirm"), ("GET", "/done")]
+    assert results == [True, True]
+    assert (
+        uploader._compute_fingerprint(entry, "entries") in uploader._seen_fingerprints
+    )
 
 
 @pytest.mark.parametrize(

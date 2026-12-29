@@ -161,22 +161,20 @@ class NightscoutUploader:
             if datetime.fromisoformat(ts) > cutoff
         }
 
-    async def _request(self, method, url, headers, *, params=None, data=None):
-        """Keep credentials and readings on the configured origin across redirects."""
+    async def _request(self, method, url, headers, *, params=None, **body):
+        """Check each destination before following HTTPX's prepared redirect."""
         client = await self.async_client()
         origin = httpx.URL(url)
-        target = origin
-        for _ in range(client.max_redirects + 1):
-            options = {
-                "headers": headers,
-                "params": params,
-                "follow_redirects": False,
-                "timeout": 30,
-            }
-            if method == "POST":
-                response = await client.post(target, content=data, **options)
-            else:
-                response = await client.get(target, **options)
+        send = client.get if method == "GET" else client.post
+        response = await send(
+            origin,
+            headers=headers,
+            params=params,
+            **body,
+            follow_redirects=False,
+            timeout=30,
+        )
+        for _ in range(client.max_redirects):
             if (
                 response.status_code not in (301, 302, 303, 307, 308)
                 or not response.next_request
@@ -189,11 +187,10 @@ class NightscoutUploader:
                 origin.port,
             ) or target.userinfo:
                 return response
-            # Reuse the original method and body, but the redirect's own query.
-            params = None
-        raise httpx.TooManyRedirects(
-            "Too many Nightscout redirects", request=response.request
-        )
+            response = await client.send(response.next_request, follow_redirects=False)
+        if response.next_request:
+            raise httpx.TooManyRedirects("Too many redirects", request=response.request)
+        return response
 
     async def fetch_async(self, url, headers, params=None):
         """Perform an async get request."""
@@ -201,7 +198,7 @@ class NightscoutUploader:
 
     async def post_async(self, url, headers, data=None, params=None):
         """Perform an async post request."""
-        return await self._request("POST", url, headers, params=params, data=data)
+        return await self._request("POST", url, headers, params=params, content=data)
 
     @staticmethod
     def _values_by_timestamp(markers, field):
