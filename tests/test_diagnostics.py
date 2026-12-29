@@ -24,9 +24,15 @@ from custom_components.carelink.const import (
 )
 
 
+def _check_filename(response, entry_id):
+    assert response.headers["Content-Disposition"] == (
+        f'attachment; filename="config_entry-carelink-{entry_id}.json"'
+    )
+
+
 def _entry(marker, interval):
     return SimpleNamespace(
-        entry_id=f"entry-{marker}",
+        entry_id=f"synthetic-entry-{marker.removeprefix('private-')}",
         domain=DOMAIN,
         state=ConfigEntryState.LOADED,
         title=f"title-{marker}",
@@ -34,9 +40,15 @@ def _entry(marker, interval):
         data={
             "scan_interval": interval,
             "patientId": f"person-{marker}",
+            "patient_key": f"key-{marker}",
+            "cl_client_id": f"client-{marker}",
+            "cl_token": f"legacy-{marker}",
             "nightscout_url": f"https://{marker}.invalid",
             "nightscout_api": f"secret-{marker}",
-            "login_data": {"access_token": f"token-{marker}"},
+            "login_data": {
+                "access_token": f"token-{marker}",
+                "refresh_token": f"refresh-{marker}",
+            },
         },
     )
 
@@ -77,12 +89,15 @@ async def test_upload_states_and_unexpected_values(outcome):
     ] == "not_run"
 
 
-async def test_complete_download(tmp_path):
+@pytest.mark.parametrize("at_startup", [False, True])
+async def test_complete_download(tmp_path, at_startup):
     """Use Core's admin check, manifest, metadata, issue filter and JSON encoder."""
     handler = getattr(diagnostics, "async_get_config_entry_diagnostics", None)
     if (MAJOR_VERSION, MINOR_VERSION) < (2026, 5):
         assert handler is None
         return
+    from homeassistant.setup import SetupPhases, async_start_setup
+
     assert callable(handler)
     root = Path(__file__).resolve().parents[1]
     (tmp_path / "custom_components").symlink_to(
@@ -94,8 +109,21 @@ async def test_complete_download(tmp_path):
     try:
         with patch.object(bootstrap, "DEFAULT_INTEGRATIONS", set()):
             assert await bootstrap.async_from_config_dict({}, hass) is hass
-        await hass.async_start()
         entries = [_entry("private-alpha", 60), _entry("private-beta", 120)]
+        if at_startup:
+            # Core records the setup time by entry ID during startup only.
+            for entry in entries:
+                with async_start_setup(
+                    hass,
+                    integration=entry.domain,
+                    phase=SetupPhases.CONFIG_ENTRY_SETUP,
+                    group=entry.entry_id,
+                ):
+                    pass
+        await hass.async_start()
+        hass.config.internal_url = "https://private-home.invalid"
+        hass.config.external_url = "https://private-external.invalid"
+        hass.config.location_name = "private-home"
         by_id = {entry.entry_id: entry for entry in entries}
         hass.data[DOMAIN] = {}
         for entry in entries:
@@ -163,6 +191,16 @@ async def test_complete_download(tmp_path):
                 response = await view.get(request, "config_entry", entry.entry_id)
                 assert response.status == 200
                 payload = json.loads(response.text)
+                _check_filename(response, entry.entry_id)
+                timings = payload["setup_times"]
+                assert set(timings) == (set(by_id) if at_startup else set())
+                for timing in timings.values():
+                    assert set(timing) == {"config_entry_setup"}
+                    assert isinstance(timing["config_entry_setup"], (float, int))
+                document = json.dumps(payload)
+                for local_id in by_id:
+                    assert document.count(local_id) == int(at_startup)
+                    assert response.text.count(local_id) == int(at_startup)
                 # Core includes all Repairs in the domain, even for the other entry.
                 (issue,) = payload["issues"]
                 assert issue["domain"] == DOMAIN
@@ -180,7 +218,8 @@ async def test_complete_download(tmp_path):
                     "carelink_refresh": refresh,
                     "nightscout_upload": upload,
                 }
+                assert "://" not in json.dumps(payload["data"])
                 for marker in ("private-", "123456789", "2088-01-02", ".invalid"):
-                    assert marker not in json.dumps(payload)
+                    assert marker not in document
     finally:
         await hass.async_stop(force=True)

@@ -304,7 +304,7 @@ On Home Assistant 2026.5 or later, sign in as an administrator. Open **Settings 
 
 Open the JSON file locally. Under `data`, look for the setup state, polling interval in seconds, CareLink refresh result and Nightscout upload result. A failed refresh can coexist with a previous successful upload. The download uses current status and does not contact either service.
 
-**Review the entire file before sharing it.** Home Assistant adds its own system and integration details, including software versions, public documentation links, setup timings and applicable Repairs. These can include Repairs for other CareLink configurations. Rename the file before sharing it because Home Assistant includes a local configuration ID in the filename. Share only the fields needed to explain the problem. CareLink does not send this file anywhere. Never attach a login file or raw CareLink response to an issue.
+**Keep the file and filename private.** Home Assistant includes a local configuration ID in the filename. After startup, `setup_times` can contain the local IDs of all CareLink configurations. Home Assistant also adds system details, versions, public documentation links and Repairs, including ones from other CareLink configurations. Inspect the entire file locally. If you ask for help, copy only the necessary fields from `data`. Never attach the download, a login file or a raw CareLink response to an issue. CareLink does not send the file anywhere.
 
 ## Enable debug logging
 
