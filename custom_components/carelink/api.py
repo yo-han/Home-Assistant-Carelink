@@ -42,7 +42,8 @@ UTC = timezone(timedelta(0))
 VERSION = "0.4"
 
 # Constants
-AUTH_EXPIRE_DEADLINE_MINUTES = 10
+# Keep the existing 20-minute renewal window separate from actual JWT expiry.
+TOKEN_RENEWAL_WINDOW = timedelta(minutes=20)
 AUTH_FILE_PREFIX = "carelink_logindata"
 LEGACY_AUTH_FILE = "custom_components/carelink/logindata.json"
 SHARED_AUTH_FILE = f"{AUTH_FILE_PREFIX}.json"
@@ -99,6 +100,8 @@ class CarelinkClient:
         self.__token_data = None
         # helper token data
         self.__auth_token_validto = None
+        self.__refresh_attempted = False
+        self.__token_rejected = False
 
         # Session info
         self.__configured_patient_id = carelink_patient_id
@@ -179,7 +182,6 @@ class CarelinkClient:
             url = self.__session_config["baseUrlCumulus"] + "/display/message"
         else:
             url = path
-        previous_token = self.__token_data
         if not await self.__handle_authorization_token():
             return None
 
@@ -211,11 +213,12 @@ class CarelinkClient:
                     raise CarelinkUnavailable
                 return result
             printdbg(f"CareLink request failed (HTTP {response.status_code})")
-            # Renew at most once per request. HA schedules the next attempt.
+            # Renew at most once per poll. HA schedules the next attempt.
             if response.status_code not in AUTH_ERROR_CODES:
                 raise CarelinkUnavailable
-            if self.__token_data is not previous_token:
-                return None
+            self.__token_rejected = True
+            if self.__refresh_attempted:
+                raise CarelinkUnavailable
             if not await self.__refresh_token(self.__session_config, self.__token_data):
                 return None
         except (httpx.RequestError, ValueError) as error:
@@ -366,10 +369,7 @@ class CarelinkClient:
                 if not isinstance(details[field], str) or not details[field].strip():
                     raise ValueError("Missing token details")
 
-            # Get expiration time stamp
-            token_validto = payload_json["exp"]
-            token_validto -= 600
-            token_dt = datetime.fromtimestamp(token_validto, tz=UTC)
+            token_dt = datetime.fromtimestamp(payload_json["exp"], tz=UTC)
         except (
             AttributeError,
             KeyError,
@@ -381,12 +381,15 @@ class CarelinkClient:
         ) as error:
             printdbg(f"Malformed access token: {type(error).__name__}")
             return None
-        self.__auth_token_validto = token_dt.strftime("%a %b %d %H:%M:%S UTC %Y")
+        self.__auth_token_validto = token_dt
         return payload_json
 
     async def __execute_init_procedure(self):
         printdbg("__execute_init_procedure()")
-        self.__token_data = await self._process_token_file(self.__auth_file_path)
+        token_data = await self._process_token_file(self.__auth_file_path)
+        if token_data != self.__token_data:
+            self.__token_rejected = False
+        self.__token_data = token_data
         payload = await self._get_access_token_payload(self.__token_data)
         if not payload:
             return False
@@ -423,6 +426,7 @@ class CarelinkClient:
 
     async def __refresh_token(self, config, token_data):
         printdbg("__refresh_token")
+        self.__refresh_attempted = True
         token_url = config["token_url"]
 
         user_data = {
@@ -453,7 +457,10 @@ class CarelinkClient:
                     raise CarelinkUnavailable
                 if not await self._get_access_token_payload(updated):
                     raise CarelinkUnavailable
+                if self.__auth_token_validto <= datetime.now(tz=UTC):
+                    raise CarelinkUnavailable
                 self.__token_data = updated
+                self.__token_rejected = False
                 await self._write_token_file(updated, self.__auth_file_path)
                 return True
             printdbg(f"Token refresh failed (HTTP {response.status_code})")
@@ -464,30 +471,41 @@ class CarelinkClient:
         raise CarelinkUnavailable
 
     async def __handle_authorization_token(self):
-        printdbg("__handle_authorization_token()")
-        if await self._get_access_token_payload(self.__token_data):
-            auth_token_validto = self.__auth_token_validto
-        else:
-            printdbg("No valid token")
+        """Allow early renewal to fail while the current token is still usable."""
+        if not await self._get_access_token_payload(self.__token_data):
             return False
+        expires_at = self.__auth_token_validto
+        if (
+            not self.__token_rejected
+            and expires_at - datetime.now(tz=UTC) >= TOKEN_RENEWAL_WINDOW
+        ):
+            return True
 
-        token_time = datetime.strptime(auth_token_validto, "%a %b %d %H:%M:%S UTC %Y")
-        token_time = token_time.replace(tzinfo=UTC)
-        time_remaining = token_time - datetime.now(tz=UTC)
-        if time_remaining < timedelta(seconds=AUTH_EXPIRE_DEADLINE_MINUTES * 60):
-            printdbg(f"Current token is valid until {self.__auth_token_validto}")
-            return await self.__refresh_token(self.__session_config, self.__token_data)
+        if not self.__refresh_attempted:
+            try:
+                return await self.__refresh_token(
+                    self.__session_config, self.__token_data
+                )
+            except CarelinkUnavailable:
+                printdbg("Token renewal temporarily unavailable")
+
+        # Time can cross the expiry boundary while awaiting the renewal request.
+        if self.__token_rejected or expires_at <= datetime.now(tz=UTC):
+            raise CarelinkUnavailable
         return True
 
     async def get_recent_data(self):
         """Get the most recent data only after a complete login."""
         if not self.__initialized:
             return None
-        return await self.__get_connect_display_message(
-            self.__session_username,
-            self.__session_role,
-            self.__carelink_patient_id,
-        )
+        try:
+            return await self.__get_connect_display_message(
+                self.__session_username,
+                self.__session_role,
+                self.__carelink_patient_id,
+            )
+        finally:
+            self.__refresh_attempted = False
 
     async def _write_token_file(self, obj, filename):
         printdbg(f"_write_token_file() -> {filename}")
@@ -632,10 +650,10 @@ class CarelinkClient:
     # Authentication methods
     async def login(self):
         """Return False for invalid credentials and raise CarelinkUnavailable on outages."""
+        self.__refresh_attempted = False
         if self.__initialized:
             shared_seed = await self._load_shared_seed_if_newer(self.__auth_file_path)
             if shared_seed is not None:
-                self.__token_data = shared_seed
                 await self._write_token_file(shared_seed, self.__auth_file_path)
                 self.__session_role = None
                 self.__session_username = None

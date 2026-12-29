@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.carelink import (
     CarelinkCoordinator,
+    api,
     config_flow,
     const,
     create_client,
@@ -296,8 +297,12 @@ async def test_invalid_refresh_does_not_replace_credentials(
     assert requests[-1][0] == "/token"
     assert json.loads(token_file.read_text()) == mock_token_data
     responses["/users/me"] = good
+    responses["/token"] = mock_token_data
+    requests.clear()
     await coordinator.async_refresh()
     assert coordinator.last_update_success
+    paths = [path for path, _ in requests]
+    assert paths.index("/token") < paths.index("/users/me")
 
 
 async def test_live_reconfigure_does_not_rotate_tokens_in_a_second_client(
@@ -321,3 +326,102 @@ async def test_live_reconfigure_does_not_rotate_tokens_in_a_second_client(
     await flow.async_step_reconfigure({"scan_interval": 60})
     assert len(requests) == initial_requests
     save.assert_called_once()
+
+
+@pytest.fixture
+def token_clock(tmp_path, mock_token_data, monkeypatch):
+    """Issue a synthetic token and move time relative to its expiry."""
+    expiry = datetime(2030, 1, 1, tzinfo=UTC)
+    clock = MagicMock(wraps=datetime)
+    monkeypatch.setattr(api, "datetime", clock)
+    token = token_with_payload(
+        exp=int(expiry.timestamp()),
+        token_details={"country": "NL", "preferred_username": "testuser"},
+    )
+    saved = {**mock_token_data, "access_token": token}
+    (tmp_path / "carelink_logindata_sample.json").write_text(json.dumps(saved))
+
+    def seconds_left(seconds):
+        clock.now.return_value = expiry - timedelta(seconds=seconds)
+
+    seconds_left(3600)
+    return seconds_left
+
+
+@pytest.mark.parametrize("remaining", [1201, 1200, 1199, 900, 1, 0, -1])
+async def test_proactive_refresh_outage(coordinator, service, token_clock, remaining):
+    """An early renewal failure cannot interrupt a valid, accepted session."""
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+    coordinator.uploader.send_recent_data.reset_mock()
+    requests.clear()
+    token_clock(remaining)
+    good = responses["/token"]
+    responses["/token"] = 503
+    responses["/display/message"]["patientData"]["sgs"][0]["sg"] = 125
+    await coordinator.async_refresh()
+    paths = [path for path, _ in requests]
+    assert paths.count("/token") == int(remaining < 1200)
+    if remaining > 0:
+        assert coordinator.last_update_success
+        assert coordinator.data["last_sg_mgdl"] == 125
+        assert paths[-1] == "/display/message"
+        coordinator.uploader.send_recent_data.assert_awaited_once()
+    else:
+        assert not coordinator.last_update_success
+        assert paths == ["/token"]
+        coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 125
+
+
+async def test_proactive_refresh_at_setup(coordinator, service, token_clock):
+    _, responses, requests = service
+    token_clock(900)
+    responses["/token"] = httpx.ReadTimeout("sample")
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 1
+    assert coordinator.data["last_sg_mgdl"] == 120
+
+
+async def test_token_expires_during_renewal(
+    coordinator, service, token_clock, monkeypatch
+):
+    client, _, requests = service
+    await coordinator.async_refresh()
+    requests.clear()
+    token_clock(1)
+    post = client.post_async
+
+    async def delayed(url, **kwargs):
+        if url.endswith("/token"):
+            token_clock(0)
+            return httpx.Response(503)
+        return await post(url, **kwargs)
+
+    monkeypatch.setattr(client, "post_async", delayed)
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert not requests
+
+
+async def test_rejected_token_cannot_fall_back(coordinator, service, token_clock):
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    token_clock(600)
+    responses["/token"] = 503
+    responses["/display/message"] = 401
+    requests.clear()
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert [path for path, _ in requests] == ["/token", "/display/message"]
+    requests.clear()
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert [path for path, _ in requests] == ["/token"]
