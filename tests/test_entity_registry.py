@@ -34,7 +34,7 @@ LEGACY_KEYS = {sensor.key for sensor in SENSORS + CONNECTIVITY_SENSORS}
 PUMP_KEYS = LEGACY_KEYS | {"pump_suspended", "temp_target", "reading_delayed"}
 
 
-def account(person):
+def account(person, *, disabled_by=None, **settings):
     # Core 2024.12 predates subentries.
     extra = (
         {"subentries_data": []}
@@ -44,7 +44,8 @@ def account(person):
     return ConfigEntry(
         domain=DOMAIN,
         title="Lab",
-        data={"scan_interval": 60, "patientId": person},
+        data={"scan_interval": 60, "patientId": person, **settings},
+        disabled_by=disabled_by,
         version=1,
         minor_version=1,
         source="user",

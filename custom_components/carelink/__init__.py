@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import inspect
 import logging
-from asyncio import CancelledError
+import math
+from asyncio import CancelledError, Lock
 from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
@@ -32,7 +33,9 @@ from .api import (
 from .const import (
     CLIENT,
     COORDINATOR,
+    DEVICE_PUMP_NAME,
     DOMAIN,
+    PEOPLE,
     SCAN_INTERVAL,
     UPLOADER,
     NightscoutStatus,
@@ -41,6 +44,7 @@ from .const import (
 from .entity import async_migrate_entity_ids
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone, update_temp_target
+from .people import person_scope, redirect_check
 
 _HAS_RETRY_AFTER = "retry_after" in inspect.signature(UpdateFailed).parameters
 _UNREACHABLE = getattr(update_coordinator, "UpdateFailedUnreachable", UpdateFailed)
@@ -84,6 +88,34 @@ def repair_id(kind: str, entry_id: str) -> str:
     return f"{kind}_{hashlib.sha256(entry_id.encode()).hexdigest()}"
 
 
+def _create_uploader(
+    hass: HomeAssistant, person: Mapping[str, Any], scope: str, entry: ConfigEntry
+) -> NightscoutUploader | None:
+    """Check only the destination confirmed for this selection."""
+    issue = repair_id("nightscout", scope)
+    paused = nightscout_needs_confirmation(person)
+    if paused:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="confirm_nightscout",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, issue)
+    if not paused and person.get("nightscout_url") and person.get("nightscout_api"):
+        return NightscoutUploader(
+            person["nightscout_url"],
+            person["nightscout_api"],
+            config_path=hass.config.path(),
+            entry_id=scope,
+            redirect_allowed=redirect_check(entry),
+        )
+    return None
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CareLink from a config entry."""
     config_path = hass.config.path()
@@ -101,58 +133,79 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     config = entry.data
     entry_data: dict[str, Any] = {
-        CLIENT: create_client(config, config_path, entry.entry_id)
+        CLIENT: create_client(config, config_path, entry.entry_id),
+        PEOPLE: {},
+        "session_lock": Lock(),
+        UPLOADER: {},
     }
-    issue = repair_id("nightscout", entry.entry_id)
-    paused = nightscout_needs_confirmation(config)
-    if paused:
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            issue,
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="confirm_nightscout",
-        )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, issue)
-    if not paused and config.get("nightscout_url") and config.get("nightscout_api"):
-        entry_data[UPLOADER] = NightscoutUploader(
-            config["nightscout_url"],
-            config["nightscout_api"],
-            config_path=config_path,
-            entry_id=entry.entry_id,
-        )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry_data
 
     try:
-        coordinator = CarelinkCoordinator(
-            hass, entry, update_interval=timedelta(seconds=config[SCAN_INTERVAL])
-        )
-        await coordinator.async_config_entry_first_refresh()
-        async_migrate_entity_ids(coordinator)
+        # Keep the original one-person format until a second link is added.
+        selections = config.get(PEOPLE, {"1": config})
+        for number, person in selections.items():
+            scope = person_scope(entry.entry_id, number)
+            uploader = _create_uploader(hass, person, scope, entry)
+            if uploader:
+                entry_data[UPLOADER][number] = uploader
+            coordinator = CarelinkCoordinator(
+                hass,
+                entry,
+                update_interval=timedelta(seconds=config[SCAN_INTERVAL]),
+                number=number,
+            )
+            entry_data[PEOPLE][number] = coordinator
+            try:
+                await coordinator.async_config_entry_first_refresh()
+            except ConfigEntryNotReady as error:
+                if PEOPLE not in config:
+                    raise
+                # The entry stays loaded, so HA won't schedule its setup retry.
+                # Apply the hint only to this person's first scheduled update.
+                if delay := getattr(error, "retry_after", None):
+                    coordinator.update_interval = timedelta(seconds=delay)
+                # A missing person must not keep the other devices offline.
+                # HA retries this coordinator through its own entity listeners.
+                coordinator.data = parse_data({}, resolve_timezone({}))
+                coordinator.data[DEVICE_PUMP_NAME] = f"CareLink {number}"
+            async_migrate_entity_ids(coordinator)
     except (Exception, CancelledError):
         await _remove_entry(hass, entry)
         raise
-    entry_data[COORDINATOR] = coordinator
+    if PEOPLE not in config:
+        entry_data[COORDINATOR] = entry_data[PEOPLE]["1"]
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Remove only this entry's private files, never user-supplied sources."""
-    ir.async_delete_issue(hass, DOMAIN, repair_id("link", entry.entry_id))
-    ir.async_delete_issue(hass, DOMAIN, repair_id("nightscout", entry.entry_id))
+def coordinators(hass: HomeAssistant, entry: ConfigEntry):
+    """Return one independent coordinator per selected person."""
+    runtime = hass.data[DOMAIN][entry.entry_id]
+    if PEOPLE in runtime:
+        return runtime[PEOPLE].values()
+    return [runtime[COORDINATOR]]
+
+
+async def async_remove_uploads(hass: HomeAssistant, scope: str) -> None:
+    """Remove only the selected person's upload tracking and link warning."""
+    ir.async_delete_issue(hass, DOMAIN, repair_id("link", scope))
+    ir.async_delete_issue(hass, DOMAIN, repair_id("nightscout", scope))
 
     def remove_files() -> None:
-        for name in (
-            f"{AUTH_FILE_PREFIX}_{entry.entry_id}.json",
-            f"carelink_ns_dedup_{entry.entry_id}.json",
-            f"carelink_ns_dedup_{entry.entry_id}.json.tmp",
-        ):
-            Path(hass.config.path(name)).unlink(missing_ok=True)
+        for suffix in (".json", ".json.tmp"):
+            Path(hass.config.path(f"carelink_ns_dedup_{scope}{suffix}")).unlink(
+                missing_ok=True
+            )
 
     await hass.async_add_executor_job(remove_files)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove only this entry's private files, never user-supplied sources."""
+    for number in entry.data.get(PEOPLE, {"1": entry.data}):
+        await async_remove_uploads(hass, person_scope(entry.entry_id, number))
+    target = Path(hass.config.path(f"{AUTH_FILE_PREFIX}_{entry.entry_id}.json"))
+    await hass.async_add_executor_job(target.unlink, True)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -165,19 +218,26 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Release both connections on unload or a failed initial refresh."""
-    entry_data = hass.data[DOMAIN].pop(entry.entry_id)
-    if CLIENT in entry_data:
-        await close_client(entry_data[CLIENT], "CareLink client")
-    if UPLOADER in entry_data:
-        await close_client(entry_data[UPLOADER], "Nightscout uploader")
+    """Drain pending requests before closing connections and removing files."""
+    runtime = hass.data[DOMAIN].pop(entry.entry_id)
+    for coordinator in runtime[PEOPLE].values():
+        await coordinator.async_stop_polling()
+    async with runtime["session_lock"]:
+        await close_client(runtime[CLIENT], "CareLink client")
+    for uploader in runtime[UPLOADER].values():
+        await close_client(uploader, "Nightscout uploader")
 
 
 class CarelinkCoordinator(DataUpdateCoordinator):
     """Poll CareLink once per update for both platforms and Nightscout."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, update_interval: timedelta
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        update_interval: timedelta,
+        *,
+        number: str = "1",
     ):
         super().__init__(
             hass,
@@ -187,8 +247,19 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             update_interval=update_interval,
         )
         entry_data = hass.data[DOMAIN][entry.entry_id]
+        self.account = entry_data
         self.client = entry_data[CLIENT]
-        self.uploader = entry_data.get(UPLOADER)
+        self.number = number
+        self.device_identifiers = None
+        self.scope = person_scope(entry.entry_id, number)
+        self.selected_key = (
+            entry.data[PEOPLE][number]["patient_key"] if PEOPLE in entry.data else None
+        )
+        self.session_lock = entry_data.setdefault("session_lock", Lock())
+        self.poll_lock = Lock()
+        self.configured_interval = update_interval
+        self.stopped = False
+        self.uploader = entry_data.get(UPLOADER, {}).get(number)
         self.nightscout_status = (
             NightscoutStatus.NOT_RUN if self.uploader else NightscoutStatus.DISABLED
         )
@@ -202,18 +273,59 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             return RefreshStatus.NOT_RUN
         return RefreshStatus.SUCCESS
 
+    async def async_stop_polling(self) -> None:
+        """Wait for a running upload before removing its deduplication file."""
+        self.stopped = True
+        async with self.poll_lock:
+            await self.async_shutdown()
+
     async def _async_update_data(self) -> dict:
-        issue_id = repair_id("link", self.config_entry.entry_id)
+        async with self.poll_lock:
+            if self.stopped:
+                raise UpdateFailed("CareLink polling stopped")
+            self.update_interval = self.configured_interval
+            return await self._poll()
+
+    async def _login(self) -> bool:
+        """Share a login delay across people, keeping display failures independent."""
+        if self.selected_key is None:
+            return await self.client.login()
+        if deadline := self.account.get("login_after"):
+            remaining = math.ceil(deadline - self.hass.loop.time())
+            if remaining > 0:
+                raise CarelinkUnavailable(retry_after=remaining)
+            del self.account["login_after"]
         try:
-            if not await self.client.login():
-                raise UpdateFailed("Could not sign in to CareLink")
-            response = await self.client.get_recent_data()
+            return await self.client.login()
+        except CarelinkUnavailable as error:
+            if error.retry_after is not None:
+                self.account["login_after"] = self.hass.loop.time() + error.retry_after
+            raise
+
+    async def _poll(self) -> dict:
+        issue_id = repair_id("link", self.scope)
+        try:
+            # One session can rotate its token. Keep the link check and request
+            # together, but let other people poll while Nightscout is uploading.
+            async with self.session_lock:
+                if self.account.get("auth_failed"):
+                    raise CarelinkAuthRejected
+                if not await self._login():
+                    raise UpdateFailed("Could not sign in to CareLink")
+                if self.selected_key is None:
+                    response = await self.client.get_recent_data()
+                else:
+                    response = await self.client.get_recent_data(
+                        selected_key=self.selected_key
+                    )
             if response is None:
                 raise UpdateFailed("No data received from CareLink")
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             recent_data = response.get("patientData", response) or {}
             timezone = resolve_timezone(recent_data)
             data = parse_data(recent_data, timezone)
+            if self.number != "1":
+                data[DEVICE_PUMP_NAME] = f"CareLink {self.number}"
             if self.uploader:
                 try:
                     self.nightscout_status = await self.uploader.send_recent_data(
@@ -247,6 +359,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             )
             raise UpdateFailed(reason) from None
         except CarelinkAuthRejected:
+            self.account["auth_failed"] = True
             raise ConfigEntryAuthFailed("CareLink rejected the saved login") from None
         except CarelinkUnavailable as error:
             if error.unreachable:

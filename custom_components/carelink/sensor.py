@@ -6,7 +6,6 @@ from typing import Any
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
-    SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
@@ -14,16 +13,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from . import CarelinkCoordinator
+from . import CarelinkCoordinator, coordinators
 from .const import (
     ALERT_SIGNAL,
-    COORDINATOR,
     DATA_STALE_AFTER,
-    DOMAIN,
     NOTIFICATION_ACTIVE,
+    PEOPLE,
     PERCENT,
     SENSOR_KEY_ACTIVE_NOTIFICATION,
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
@@ -48,7 +45,11 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up CareLink sensors."""
-    coordinator = hass.data[DOMAIN][entry.entry_id][COORDINATOR]
+    for coordinator in coordinators(hass, entry):
+        async_add_entities(_entities(coordinator))
+
+
+def _entities(coordinator: CarelinkCoordinator) -> list[SensorEntity]:
     entities = []
     for description in SENSORS:
         if description.key == SENSOR_KEY_ACTIVE_NOTIFICATION:
@@ -59,24 +60,20 @@ async def async_setup_entry(
             entity_type = CarelinkSensorEntity
         entities.append(entity_type(coordinator, description))
     entities.extend(
-        CarelinkStatusEntity(coordinator, entry.entry_id, description)
-        for description in STATUS_SENSORS
+        CarelinkStatusEntity(coordinator, description) for description in STATUS_SENSORS
     )
-    async_add_entities(entities)
+    return entities
 
 
-class CarelinkStatusEntity(CoordinatorEntity[CarelinkCoordinator], SensorEntity):
+class CarelinkStatusEntity(CarelinkEntity, SensorEntity):
     """Entry diagnostics are independent of pump identity and reading freshness."""
 
-    def __init__(
-        self,
-        coordinator: CarelinkCoordinator,
-        entry_id: str,
-        description: SensorEntityDescription,
-    ) -> None:
-        super().__init__(coordinator)
-        self.entity_description = description
-        self._attr_unique_id = f"{DOMAIN}_{entry_id}_{description.key}"
+    @property
+    def device_info(self):
+        """Keep existing single-person diagnostics independent of the pump."""
+        if PEOPLE in self.coordinator.config_entry.data:
+            return super().device_info
+        return None
 
     @property
     def available(self) -> bool:

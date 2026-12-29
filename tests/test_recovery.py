@@ -98,7 +98,7 @@ async def coordinator(service, tmp_path):
         entry_id="sample", data={}, state=ConfigEntryState.SETUP_IN_PROGRESS
     )
     hass.data[const.DOMAIN] = {
-        entry.entry_id: {const.CLIENT: client, const.UPLOADER: AsyncMock()}
+        entry.entry_id: {const.CLIENT: client, const.UPLOADER: {"1": AsyncMock()}}
     }
     coordinator = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
     hass.data[const.DOMAIN][entry.entry_id][const.COORDINATOR] = coordinator
@@ -1156,7 +1156,9 @@ async def test_legacy_direct_account_with_own_username(
     link_flow.context = {"entry_id": entry.entry_id}
     save = MagicMock(return_value={"type": "abort", "reason": "reconfigure_successful"})
     monkeypatch.setattr(link_flow, "async_update_reload_and_abort", save)
+    link_flow.hass.data[const.DOMAIN] = {entry.entry_id: {const.CLIENT: upgraded}}
     form = await link_flow.async_step_reconfigure()
+    assert form["step_id"] == "reconfigure"
     settings = form["data_schema"]({})
     result = await link_flow.async_step_reconfigure(settings)
     assert result["reason"] == "reconfigure_successful"
@@ -2070,7 +2072,7 @@ async def status_sensors(hass, entry_id, client, uploader):
     entry = MagicMock(
         entry_id=entry_id, data={}, state=ConfigEntryState.SETUP_IN_PROGRESS
     )
-    data = {const.CLIENT: client, const.UPLOADER: uploader}
+    data = {const.CLIENT: client, const.UPLOADER: {"1": uploader}}
     hass.data.setdefault(const.DOMAIN, {})[entry_id] = data
     coord = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
     data[const.COORDINATOR] = coord

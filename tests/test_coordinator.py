@@ -3,7 +3,6 @@
 import logging
 from copy import deepcopy
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
@@ -14,16 +13,20 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from custom_components.carelink import CarelinkCoordinator, const
 
 
+def make_coordinator(client, uploader):
+    hass = HomeAssistant(".")
+    entry = MagicMock(entry_id="test", data={})
+    hass.data[const.DOMAIN] = {
+        "test": {const.CLIENT: client, const.UPLOADER: {"1": uploader}}
+    }
+    return CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+
+
 async def refresh(response, uploader=None):
     """Run a single poll with no external requests."""
     client = AsyncMock()
     client.get_recent_data.return_value = response
-    coordinator = SimpleNamespace(
-        client=client,
-        uploader=uploader,
-        config_entry=MagicMock(entry_id="test"),
-        hass=HomeAssistant("."),
-    )
+    coordinator = make_coordinator(client, uploader)
     data = await CarelinkCoordinator._async_update_data(coordinator)
     client.login.assert_awaited_once()
     client.get_recent_data.assert_awaited_once()
@@ -105,12 +108,7 @@ async def test_failed_login_or_missing_response_is_not_an_empty_update(logged_in
     client, uploader = AsyncMock(), AsyncMock()
     client.login.return_value = logged_in
     client.get_recent_data.return_value = None
-    coordinator = SimpleNamespace(
-        client=client,
-        uploader=uploader,
-        config_entry=MagicMock(entry_id="test"),
-        hass=HomeAssistant("."),
-    )
+    coordinator = make_coordinator(client, uploader)
     with pytest.raises(UpdateFailed):
         await CarelinkCoordinator._async_update_data(coordinator)
     assert client.get_recent_data.await_count == int(logged_in)

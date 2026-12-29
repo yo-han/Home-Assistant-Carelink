@@ -42,6 +42,8 @@ async def setup_entities(coordinator, entry_id="test", **config):
     """Collect entities through Home Assistant's platform entry points."""
     entry = SimpleNamespace(entry_id=entry_id, data=config)
     coordinator.config_entry = entry
+    coordinator.scope = entry_id
+    coordinator.number = "1"
     hass = SimpleNamespace(data={DOMAIN: {entry.entry_id: {COORDINATOR: coordinator}}})
     entities = []
     for platform in (sensor, binary_sensor):

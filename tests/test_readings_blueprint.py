@@ -3,11 +3,15 @@
 import asyncio
 from pathlib import Path
 
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import validate_selector
 from homeassistant.util.yaml import load_yaml_dict
 
 from .blueprints import running_blueprint
+from .test_entity_registry import account
 
 TIMESTAMP = "sensor.test_last_glucose_update"
 DELAY = "binary_sensor.test_reading_delayed"
@@ -29,6 +33,24 @@ def observe(hass, events):
 
 
 async def update(hass, timestamp, delay):
+    registry = er.async_get(hass)
+    if not registry.async_get(TIMESTAMP):
+        # Supply a device for the two synthetic states without starting a client.
+        entry = account("sample", disabled_by=ConfigEntryDisabler.USER)
+        await hass.config_entries.async_add(entry)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("carelink", "test")}
+        )
+        for source in (TIMESTAMP, DELAY):
+            domain, label = source.split(".")
+            registry.async_get_or_create(
+                domain,
+                "carelink",
+                label,
+                config_entry=entry,
+                device_id=device.id,
+                suggested_object_id=label,
+            )
     hass.states.async_set(TIMESTAMP, timestamp)
     hass.states.async_set(DELAY, delay)
     # Core 2024 schedules its state-change callbacks on the next loop turn.

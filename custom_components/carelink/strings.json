@@ -76,6 +76,37 @@
           "nightscout_url": "Nightscout URL",
           "nightscout_api": "API secret"
         }
+      },
+      "manage": {
+        "title": "Linked people",
+        "description": "Use one sign-in for this account. Each person has their own device and Nightscout settings.",
+        "menu_options": {
+          "configure_person": "Change settings",
+          "add_person": "Add a person",
+          "remove_person": "Remove a person"
+        }
+      },
+      "configure_person": {
+        "title": "Change settings",
+        "description": "Choose whose Nightscout settings to change. The polling interval and delay apply to everyone on this account.",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "add_person": {
+        "title": "Add a person",
+        "description": "Choose an active link. To enable Nightscout, enter this person’s server and API secret on the next screen.",
+        "data": {
+          "patient_key": "CareLink username",
+          "enable_nightscout": "Upload to Nightscout"
+        }
+      },
+      "remove_person": {
+        "title": "Remove a person",
+        "description": "Submitting removes this person’s device, entities and upload settings from Home Assistant. The link in CareLink stays active. Check your automations afterwards.",
+        "data": {
+          "person": "Person"
+        }
       }
     },
     "error": {
@@ -95,7 +126,11 @@
       "already_configured": "Device is already configured",
       "reconfigure_successful": "The integration has been reconfigured successfully.",
       "selection_changed": "The selection has changed. Open Reconfigure again to review this entry.",
-      "reauth_successful": "CareLink access restored. Home Assistant will resume updates."
+      "reauth_successful": "CareLink access restored. Home Assistant will resume updates.",
+      "cannot_load_links": "CareLink could not load active links. Check the account and try again.",
+      "no_more_links": "All active links are already selected. Activate another link in CareLink first.",
+      "unrelated_links": "The selected link is no longer available. Restore it in CareLink and try again.",
+      "cannot_remove": "Home Assistant could not unload CareLink. Reload the integration and try again."
     }
   },
   "entity": {

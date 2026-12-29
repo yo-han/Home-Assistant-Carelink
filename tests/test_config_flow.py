@@ -222,7 +222,11 @@ async def test_manual_minimum_and_nightscout_opt_in(flow):
 @pytest.mark.parametrize("step", ["settings", "reconfigure"])
 async def test_polling_and_delay_fields(flow, step):
     flow.context = {"entry_id": "sample"}
-    schema = (await getattr(flow, f"async_step_{step}")())["data_schema"]
+    form = await getattr(flow, f"async_step_{step}")()
+    if step == "reconfigure":
+        assert form["menu_options"] == ["configure_person", "add_person"]
+        form = await flow.async_step_configure_person()
+    schema = form["data_schema"]
     assert list(schema.schema) == [
         "scan_interval",
         "reading_delay_minutes",
@@ -316,7 +320,8 @@ async def test_reconfigure_preserves_or_disables_nightscout(
     entry.data = {**entry.data, **NIGHTSCOUT, **destination}
     save = MagicMock()
     monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
-    form = await flow.async_step_reconfigure()
+    await flow.async_step_reconfigure()
+    form = await flow.async_step_configure_person()
     assert form["data_schema"]({})["enable_nightscout"] is True
     assert SAMPLE not in str(serialize(form))
     await flow.async_step_reconfigure({"scan_interval": 120, "enable_nightscout": True})
@@ -353,6 +358,11 @@ def test_all_languages_cover_menu_help_errors_and_fields():
             config["step"]["reauth_confirm"]["menu_options"]
             == config["step"]["user"]["menu_options"]
         )
+        assert set(config["step"]["manage"]["menu_options"]) == {
+            "configure_person",
+            "add_person",
+            "remove_person",
+        }
         assert config["error"]["wrong_account"]
         assert config["abort"]["reauth_successful"]
         for step, expected in template["step"].items():

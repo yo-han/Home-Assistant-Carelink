@@ -11,12 +11,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from . import coordinators
 from .const import (
     ALERT_SIGNAL,
     CONNECTIVITY_SENSORS,
-    COORDINATOR,
     DEFAULT_READING_DELAY_MINUTES,
-    DOMAIN,
     PUMP_SUSPENDED_SENSOR,
     READING_DELAY_MINUTES,
     READING_DELAY_SENSOR,
@@ -34,14 +33,20 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up binary sensors for this entry."""
-    coordinator = hass.data[DOMAIN][entry.entry_id][COORDINATOR]
+    for coordinator in coordinators(hass, entry):
+        async_add_entities(_entities(coordinator, entry))
+
+
+def _entities(
+    coordinator: DataUpdateCoordinator, entry: ConfigEntry
+) -> list[BinarySensorEntity]:
     entities = [
         CarelinkStatusEntity(coordinator, description)
         for description in CONNECTIVITY_SENSORS
     ]
     entities.append(CarelinkStatusEntity(coordinator, PUMP_SUSPENDED_SENSOR))
     entities.append(CarelinkTempTargetEntity(coordinator, TEMP_TARGET_SENSOR))
-    async_add_entities([*entities, CarelinkReadingDelayEntity(coordinator, entry)])
+    return [*entities, CarelinkReadingDelayEntity(coordinator, entry)]
 
 
 class CarelinkBooleanEntity(CarelinkEntity, BinarySensorEntity):
