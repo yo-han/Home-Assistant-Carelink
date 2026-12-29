@@ -23,11 +23,17 @@ class CarelinkEntity(CoordinatorEntity):
     """Associate a CareLink reading with its pump and coordinator."""
 
     def __init__(
-        self, coordinator: DataUpdateCoordinator, description: EntityDescription
+        self,
+        coordinator: DataUpdateCoordinator,
+        description: EntityDescription,
+        *,
+        unique_id: str | None = None,
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = f"{DOMAIN}_{description.key}"
+        self._attr_unique_id = unique_id or f"{DOMAIN}_{description.key}"
+        if description.has_entity_name:
+            return  # Home Assistant combines the device and translated entity names.
         device_name = coordinator.data.get(DEVICE_PUMP_NAME)
         prefix = (
             f"{INTEGRATION_NAME} {device_name}" if device_name else INTEGRATION_NAME
@@ -47,7 +53,7 @@ class CarelinkEntity(CoordinatorEntity):
 
     @property
     def available(self) -> bool:
-        """Keep timestamps and alerts visible when the pump data is stale."""
+        """Keep timestamps and status indicators visible when pump data is stale."""
         if not super().available:
             return False
         if self.entity_description.key in SENSORS_AVAILABLE_WHEN_STALE:

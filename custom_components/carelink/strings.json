@@ -7,6 +7,7 @@
         "description": "Provide your session token. Please ensure that you enter the 2-letter ISO code corresponding to the country in which your account was registered. If you are logging in with a Carelink Care Partner account, please include the patient ID, which should be the username of the main Carelink account.",
         "data": {
           "scan_interval": "[%key:common::config_flow::data::scan_interval%]",
+          "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
           "cl_token": "[%key:common::config_flow::data::cl_token%]",
           "cl_refresh_token": "[%key:common::config_flow::data::cl_refresh_token%]",
           "cl_client_id": "[%key:common::config_flow::data::cl_client_id%]",
@@ -19,9 +20,10 @@
       },
 	  "reconfigure": {
         "title": "Setup your Carelink account",
-        "description": "Provide your session token. Please ensure that you enter the 2-letter ISO code corresponding to the country in which your account was registered. If you are logging in with a Carelink Care Partner account, please include the patient ID, which should be the username of the main Carelink account.",
+        "description": "Change the scan interval, reading delay or Nightscout connection.",
         "data": {
           "scan_interval": "[%key:common::config_flow::data::scan_interval%]",
+          "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
           "cl_token": "[%key:common::config_flow::data::cl_token%]",
           "cl_refresh_token": "[%key:common::config_flow::data::cl_refresh_token%]",
           "cl_client_id": "[%key:common::config_flow::data::cl_client_id%]",
@@ -41,6 +43,13 @@
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
       "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "reading_delayed": {
+        "name": "Reading delayed"
+      }
     }
   }
 }

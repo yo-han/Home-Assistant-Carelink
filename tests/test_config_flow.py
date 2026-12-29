@@ -39,13 +39,18 @@ async def test_initial_form_and_file_based_setup(flow):
         "nightscout_url",
         "nightscout_api",
         "scan_interval",
+        "reading_delay_minutes",
     ]
-    assert list(schema.schema)[-1].description["suggested_value"] == 60
+    interval = next(field for field in schema.schema if field == "scan_interval")
+    assert interval.description["suggested_value"] == 60
     for value in (29, 301):
         with pytest.raises(vol.Invalid):
             schema({"scan_interval": value})
     for value in (30, 300):
-        assert schema({"scan_interval": str(value)}) == {"scan_interval": value}
+        assert schema({"scan_interval": str(value)}) == {
+            "scan_interval": value,
+            "reading_delay_minutes": 15,
+        }
     result = await flow.async_step_user({"scan_interval": 60})
     CarelinkClient.login.assert_awaited_once()
     CarelinkClient.close.assert_awaited_once()
@@ -57,8 +62,14 @@ async def test_initial_form_and_file_based_setup(flow):
 
 async def test_reconfigure_keeps_hidden_account_and_trims_url(flow, monkeypatch):
     schema = (await flow.async_step_reconfigure())["data_schema"]
-    assert list(schema.schema) == ["nightscout_url", "nightscout_api", "scan_interval"]
-    assert list(schema.schema)[-1].description["suggested_value"] == 90
+    assert list(schema.schema) == [
+        "nightscout_url",
+        "nightscout_api",
+        "scan_interval",
+        "reading_delay_minutes",
+    ]
+    interval = next(field for field in schema.schema if field == "scan_interval")
+    assert interval.description["suggested_value"] == 90
     save = MagicMock()
     monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
     await flow.async_step_reconfigure(
@@ -66,6 +77,7 @@ async def test_reconfigure_keeps_hidden_account_and_trims_url(flow, monkeypatch)
             "nightscout_url": "  https://example.invalid/ ",
             "nightscout_api": "sample",
             "scan_interval": 120,
+            "reading_delay_minutes": 25,
         }
     )
     config_flow.NightscoutUploader.reachServer.assert_awaited_once()
@@ -73,6 +85,7 @@ async def test_reconfigure_keeps_hidden_account_and_trims_url(flow, monkeypatch)
         "cl_token": "saved",
         "patientId": "selected",
         "scan_interval": 120,
+        "reading_delay_minutes": 25,
         "nightscout_url": "https://example.invalid/",
         "nightscout_api": "sample",
         "cl_refresh_token": None,
@@ -80,6 +93,22 @@ async def test_reconfigure_keeps_hidden_account_and_trims_url(flow, monkeypatch)
         "cl_client_secret": None,
         "cl_mag_identifier": None,
     }
+
+
+@pytest.mark.parametrize("step", ["user", "reconfigure"])
+async def test_reading_delay_field(flow, step):
+    entry = flow.hass.config_entries.async_get_entry.return_value
+    entry.data["reading_delay_minutes"] = 25
+    schema = (await getattr(flow, f"async_step_{step}")())["data_schema"]
+    assert schema({"scan_interval": 60})["reading_delay_minutes"] == (
+        15 if step == "user" else 25
+    )
+    for delay in ("1", "1440"):
+        data = schema({"scan_interval": 60, "reading_delay_minutes": delay})
+        assert data["reading_delay_minutes"] == int(delay)
+    for delay in (0, -1, 1441, "invalid"):
+        with pytest.raises(vol.Invalid):
+            schema({"scan_interval": 60, "reading_delay_minutes": delay})
 
 
 @pytest.mark.parametrize("step", ["user", "reconfigure"])

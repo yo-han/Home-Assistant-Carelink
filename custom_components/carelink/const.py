@@ -19,6 +19,8 @@ CLIENT = "carelink_client"
 COORDINATOR = "coordinator"
 UPLOADER = "nightscout_uploader"
 SCAN_INTERVAL = "scan_interval"
+READING_DELAY_MINUTES = "reading_delay_minutes"
+DEFAULT_READING_DELAY_MINUTES = 15
 
 DATA_STALE_AFTER = timedelta(hours=2)
 
@@ -82,12 +84,14 @@ BINARY_SENSOR_KEY_SENSOR_COMM_STATE = "binary_sensor_sensor_comm_state"
 BINARY_SENSOR_KEY_CONDUIT_IN_RANGE = "binary_sensor_conduit_in_range"
 BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE = "binary_sensor_conduit_pump_in_range"
 BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE = "binary_sensor_conduit_sensor_in_range"
+READING_DELAYED = "reading_delayed"
 
 DEVICE_PUMP_SERIAL = "pump serial"
 DEVICE_PUMP_NAME = "pump name"
 DEVICE_PUMP_MODEL = "pump model"
 
 SENSORS_AVAILABLE_WHEN_STALE = (
+    READING_DELAYED,
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSOR_KEY_LASTSG_TIMESTAMP,
     SENSOR_KEY_LAST_ALARM,
@@ -341,7 +345,14 @@ SENSORS = (
     ),
 )
 
-BINARY_SENSORS = tuple(
+READING_DELAY_SENSOR = BinarySensorEntityDescription(
+    key=READING_DELAYED,
+    has_entity_name=True,
+    translation_key=READING_DELAYED,
+    device_class=BinarySensorDeviceClass.PROBLEM,
+)
+
+CONNECTIVITY_SENSORS = tuple(
     BinarySensorEntityDescription(
         key=key,
         name=name,
