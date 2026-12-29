@@ -12,6 +12,7 @@ from .const import (
     NightscoutStatus,
     RefreshStatus,
 )
+from .nightscout_uploader import nightscout_needs_confirmation
 
 
 async def _entry_snapshot(hass: HomeAssistant, entry: ConfigEntry) -> dict:
@@ -40,7 +41,9 @@ def _outcomes(person, coordinator):
     refresh = RefreshStatus.NOT_RUN
     upload = (
         NightscoutStatus.NOT_RUN
-        if person.get("nightscout_url") and person.get("nightscout_api")
+        if person.get("nightscout_url")
+        and person.get("nightscout_api")
+        and not nightscout_needs_confirmation(person)
         else NightscoutStatus.DISABLED
     )
     if coordinator is not None:
