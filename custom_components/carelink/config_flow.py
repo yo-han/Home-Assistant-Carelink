@@ -14,7 +14,12 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import close_client, create_client
 from .api import CarelinkUnavailable, redacted_exception
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import (
+    DEFAULT_READING_DELAY_MINUTES,
+    DOMAIN,
+    READING_DELAY_MINUTES,
+    SCAN_INTERVAL,
+)
 from .nightscout_uploader import NightscoutUploader
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,7 +43,7 @@ async def validate_input(
     for field in _AUTH_FIELDS + _NIGHTSCOUT_FIELDS:
         data.setdefault(field, None)
 
-    # Reconfiguring a running entry only changes Nightscout and the interval.
+    # Reconfiguring a running entry leaves the CareLink credentials unchanged.
     # A second login could rotate the credentials behind the active client's back.
     if entry_id is None or entry_id not in hass.data.get(DOMAIN, {}):
         client = create_client(data, hass.config.path(), entry_id)
@@ -71,7 +76,7 @@ async def validate_input(
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Set up CareLink or edit the Nightscout settings and polling interval."""
+    """Set up CareLink or edit Nightscout, polling and reading delay settings."""
 
     VERSION = 1
 
@@ -95,6 +100,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 description={"suggested_value": defaults.get(SCAN_INTERVAL, 60)},
             )
         ] = vol.All(vol.Coerce(int), vol.Range(min=30, max=300))
+        # Parse as text first so int() cannot truncate floats or accept True as 1.
+        schema[
+            vol.Required(
+                READING_DELAY_MINUTES,
+                default=defaults.get(
+                    READING_DELAY_MINUTES, DEFAULT_READING_DELAY_MINUTES
+                ),
+            )
+        ] = vol.All(vol.Coerce(str), vol.Coerce(int), vol.Range(min=1, max=1440))
         return vol.Schema(schema)
 
     async def _validate(

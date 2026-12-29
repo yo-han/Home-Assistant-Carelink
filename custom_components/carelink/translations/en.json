@@ -15,6 +15,7 @@
                 "description": "Run the external script to get the session information. These can be copied as a file into the Carelink Integration directory, or the values ??of the parameters can be entered into this mask. If you are logging in with a Carelink Care Partner account, please provide Patient ID. This should be the primary Carelink account username. The Scan Interval determines the number of seconds before the data is collected again.",
                 "data": {
                     "scan_interval": "Scan Interval in seconds (30-300)",
+                    "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
                     "cl_token": "Access Token (Optional)",
                     "cl_refresh_token": "Refresh Token (Optional)",
                     "cl_client_id": "Client ID (Optional)",
@@ -27,13 +28,21 @@
             },
 		    "reconfigure": {
                 "title": "Reconfigure Carelink",
-                "description": "Update your Nightscout connection or scan interval.",
+                "description": "Change the scan interval, reading delay or Nightscout connection.",
                 "data": {
                     "scan_interval": "Scan Interval in seconds (30-300)",
+                    "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
                     "nightscout_url": "Nightscout URL (Optional)",
                     "nightscout_api": "Nightscout API Secret (Optional)"
                 }
 		    }
+        }
+    },
+    "entity": {
+        "binary_sensor": {
+            "reading_delayed": {
+                "name": "Reading delayed"
+            }
         }
     }
 }

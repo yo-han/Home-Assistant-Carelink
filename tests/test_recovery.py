@@ -12,10 +12,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from custom_components.carelink import (
     CarelinkCoordinator,
     api,
+    binary_sensor,
     config_flow,
     const,
     create_client,
@@ -80,11 +82,14 @@ async def service(tmp_path, mock_token_data, mock_recent_data):
 async def coordinator(service, tmp_path):
     client, _, _ = service
     hass = HomeAssistant(str(tmp_path))
-    entry = MagicMock(entry_id="sample", state=ConfigEntryState.SETUP_IN_PROGRESS)
+    entry = MagicMock(
+        entry_id="sample", data={}, state=ConfigEntryState.SETUP_IN_PROGRESS
+    )
     hass.data[const.DOMAIN] = {
         entry.entry_id: {const.CLIENT: client, const.UPLOADER: AsyncMock()}
     }
     coordinator = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+    hass.data[const.DOMAIN][entry.entry_id][const.COORDINATOR] = coordinator
     yield coordinator
     await coordinator.async_shutdown()
 
@@ -150,6 +155,41 @@ async def test_rejected_token_is_renewed_once(coordinator, service, endpoint, st
         if path in ("discovery", "/sso"):
             assert "authorization" not in request.headers
             assert "mag-identifier" not in request.headers
+
+
+async def test_reading_delay_recovery(coordinator, service, monkeypatch):
+    """A fresh connection can carry an old reading, even after recovery."""
+    _, responses, requests = service
+    endpoint = "/display/message"
+    good = responses[endpoint]
+    raw = good["patientData"]
+    raw["clientTimeZoneName"] = "UTC"
+    raw["lastConduitDateTime"] = "2024-01-15T14:01:00.000Z"
+    now = datetime(2024, 1, 15, 14, 1, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    await coordinator.async_refresh()
+    entities = []
+    await binary_sensor.async_setup_entry(
+        coordinator.hass, coordinator.config_entry, entities.extend
+    )
+    delayed = next(e for e in entities if e.device_class == "problem")
+    assert delayed.available and delayed.is_on is True
+    assert not delayed.extra_state_attributes
+    assert coordinator.uploader.send_recent_data.await_args.args[0] == raw
+    responses[endpoint] = 503
+    await coordinator.async_refresh()
+    assert not delayed.available
+    responses[endpoint] = good
+    await coordinator.async_refresh()
+    assert delayed.available and delayed.is_on is True
+    raw["sgs"][0]["timestamp"] = raw["lastConduitDateTime"]
+    await coordinator.async_refresh()
+    assert coordinator.data["last_sg_mgdl"] == 120
+    assert delayed.is_on is False
+    raw["sgs"] = []
+    await coordinator.async_refresh()
+    assert delayed.available and delayed.is_on is None
+    assert [path for path, _ in requests].count(endpoint) == 5
 
 
 async def test_poll_recovery(coordinator, service):

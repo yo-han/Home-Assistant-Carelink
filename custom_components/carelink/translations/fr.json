@@ -15,6 +15,7 @@
                 "description": "Exécutez le script externe pour obtenir les informations de session. Ceux-ci peuvent être copiés sous forme de fichier dans le répertoire d'intégration Carelink, ou les valeurs des paramètres peuvent être saisies dans ce masque. Si vous vous connectez avec un compte Carelink Care Partner, veuillez fournir l'identifiant du patient. Il doit s'agir du nom d'utilisateur principal du compte Carelink. L'intervalle d'analyse détermine le nombre de secondes avant que les données ne soient à nouveau collectées.",
                 "data": {
                     "scan_interval": "Intervalle d'analyse en secondes (30-300)",
+                    "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
                     "cl_token": "Access Token (facultatif)",
                     "cl_refresh_token": "Refresh Token (facultatif)",
                     "cl_client_id": "Client ID (facultatif)",
@@ -27,13 +28,21 @@
             },
 		    "reconfigure": {
 				"title": "Reconfigurer Carelink",
-				"description": "Mettez à jour votre connexion Nightscout ou l'intervalle d'analyse.",
+				"description": "Modifiez la fréquence de vérification, le délai de détection des mesures en retard ou la connexion à Nightscout.",
 				"data": {
                     "scan_interval": "Intervalle d'analyse en secondes (30-300)",
+                    "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
                     "nightscout_url": "Nightscout URL (facultatif)",
                     "nightscout_api": "Nightscout API Secret (facultatif)"
                 }
 		    }
+        }
+    },
+    "entity": {
+        "binary_sensor": {
+            "reading_delayed": {
+                "name": "Mesure en retard"
+            }
         }
     }
 }

@@ -71,6 +71,7 @@ If the setup form is closed, go to **Settings → Devices & services → Add int
 - **Login data** — With `/config/carelink_logindata.json` in place, leave the token, client and MAG identifier fields empty. If you prefer manual entry, skip the file copy and enter the matching values from `logindata.json`.
 - **Patient ID** — If your care partner account follows multiple people, enter the patient's CareLink username. Leaving it blank selects the first active patient on the account.
 - **Scan interval** — Keep the default of 60 seconds or choose a value from 30 to 300 seconds.
+- **[Reading delay](#highlight-delayed-readings)** — Set how old a glucose reading can be before Home Assistant flags it. The default is 15 minutes.
 - **Nightscout** — For uploads, enter both the URL and the API secret. Otherwise leave both fields empty.
 
 Select **Submit** to connect your account.
@@ -144,6 +145,28 @@ Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `io
 To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.
 
 ![SugarTV Card in a wide and a tall dashboard slot](https://raw.githubusercontent.com/wiltodelta/homeassistant-sugartv-card/v0.17.1/sugartv-card-layouts.png)
+
+### Highlight delayed readings
+
+CareLink can stay connected while the same glucose reading keeps coming back. Put **Last glucose update** on your dashboard to see when the measurement was taken. **Last update** shows when the connection last reported data.
+
+The **Reading delayed** problem sensor turns on when the latest valid measurement is **at least 15 minutes old** by default. Change the threshold for each entry under **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Choose a whole number from 1 to 1440 minutes.
+
+- `on` means the reading has reached or passed the threshold.
+- `off` means the reading is fresh. A newer measurement counts even if the glucose value stays the same.
+- `unknown` means the time is missing, invalid, in the future or ambiguous during a clock change.
+- `unavailable` means the CareLink update failed. The next successful update checks the reading again.
+
+The sensor checks the timestamp on each regular poll without making extra requests. With the default 60-second scan interval, a delay can take up to another minute to appear when polling succeeds. The existing two-hour rule for connection data stays the same.
+
+To highlight a delay on your dashboard, add a [Home Assistant Alert card](https://www.home-assistant.io/dashboards/alert/). Replace the example entity ID with the ID of your **Reading delayed** sensor.
+
+```yaml
+type: alert
+entity: binary_sensor.lab_example_reading_delayed
+alert_color: amber
+pulse: true
+```
 
 ## Enable debug logging
 

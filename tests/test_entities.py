@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.carelink import binary_sensor, sensor
 from custom_components.carelink.const import (
-    BINARY_SENSORS,
+    CONNECTIVITY_SENSORS,
     COORDINATOR,
     DEVICE_PUMP_MODEL,
     DEVICE_PUMP_NAME,
@@ -19,6 +19,7 @@ from custom_components.carelink.const import (
     DOMAIN,
     SENSORS,
 )
+from custom_components.carelink.parser import parse_data, resolve_timezone
 
 
 @pytest.fixture
@@ -34,15 +35,15 @@ def coordinator():
     )
 
 
-async def setup_entities(coordinator):
+async def setup_entities(coordinator, entry_id="test", **config):
     """Collect entities through Home Assistant's platform entry points."""
-    entry = SimpleNamespace(entry_id="test")
+    entry = SimpleNamespace(entry_id=entry_id, data=config)
     hass = SimpleNamespace(data={DOMAIN: {entry.entry_id: {COORDINATOR: coordinator}}})
     entities = []
     for platform in (sensor, binary_sensor):
         await platform.async_setup_entry(hass, entry, entities.extend)
     by_id = {entity.unique_id: entity for entity in entities}
-    assert len(by_id) == len(entities) == 43
+    assert len(by_id) == len(entities) == 44
     return by_id
 
 
@@ -59,8 +60,8 @@ async def test_platform_metadata(coordinator, device_name):
         name=device_name,
     )
     assert len(SENSORS) == 38
-    assert len(BINARY_SENSORS) == 5
-    for description in SENSORS + BINARY_SENSORS:
+    assert len(CONNECTIVITY_SENSORS) == 5
+    for description in SENSORS + CONNECTIVITY_SENSORS:
         entity = entities[f"carelink_{description.key}"]
         assert entity.name == f"{prefix} {description.name}"
         assert entity.device_info == expected_device
@@ -80,6 +81,11 @@ async def test_platform_metadata(coordinator, device_name):
             assert entity.device_class == "connectivity"
     assert entities["carelink_last_sg_mmol"].native_unit_of_measurement == "mmol/L"
     assert entities["carelink_last_sg_mgdl"].native_unit_of_measurement == "mg/dL"
+    delayed = entities["carelink_test_reading_delayed"]
+    assert delayed.device_info == expected_device
+    assert delayed.device_class == "problem"
+    assert delayed.has_entity_name
+    assert delayed.translation_key == "reading_delayed"
 
 
 async def test_values_follow_coordinator_updates(coordinator):
@@ -116,6 +122,7 @@ async def test_availability(coordinator, monkeypatch):
         "carelink_last_sg_timestamp",
         "carelink_last_alarm",
         "carelink_active_notification",
+        "carelink_test_reading_delayed",
     }
 
     def available():
@@ -131,3 +138,53 @@ async def test_availability(coordinator, monkeypatch):
     assert available() == set()
     coordinator.data["last_update_timestamp"] = now
     assert available() == set()
+
+
+async def test_reading_delay_per_entry(coordinator, monkeypatch):
+    """Repeated responses age independently of the connection and per-entry setting."""
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    entities = await setup_entities(coordinator)
+    delayed = entities["carelink_test_reading_delayed"]
+    other = await setup_entities(coordinator, "other", reading_delay_minutes=20)
+    later = other["carelink_other_reading_delayed"]
+    assert delayed.is_on is None
+    coordinator.data["last_sg_timestamp"] = now
+    assert delayed.is_on is False
+    now += timedelta(minutes=15, seconds=-1)
+    assert delayed.is_on is False
+    now += timedelta(seconds=1)
+    assert delayed.is_on is True
+    assert later.is_on is False
+    now += timedelta(minutes=5)
+    assert later.is_on is True
+    now -= timedelta(minutes=21)
+    assert delayed.is_on is None
+
+
+@pytest.mark.parametrize(
+    ("wall_time", "utc_now", "expected"),
+    [
+        ("2026-03-29T01:55", "2026-03-29T01:05", False),  # Spring forward
+        ("2026-03-29T02:05", "2026-03-29T01:30", None),  # Nonexistent
+        ("2026-10-25T02:05", "2026-10-25T01:10", None),  # Ambiguous
+        ("2026-10-25T01:55", "2026-10-25T01:05", True),
+        ("invalid", "2026-01-15T12:00", None),
+    ],
+)
+async def test_reading_delay_wall_clock(
+    coordinator, mock_recent_data, monkeypatch, wall_time, utc_now, expected
+):
+    now = datetime.fromisoformat(utc_now).replace(tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    mock_recent_data["clientTimeZoneName"] = "W. Europe Standard Time"
+    mock_recent_data["sgs"] = [
+        {
+            "timestamp": wall_time + ":00.000Z",
+            "sg": 120,
+            "sensorState": "NO_ERROR_MESSAGE",
+        }
+    ]
+    coordinator.data = parse_data(mock_recent_data, resolve_timezone(mock_recent_data))
+    entities = await setup_entities(coordinator)
+    assert entities["carelink_test_reading_delayed"].is_on is expected

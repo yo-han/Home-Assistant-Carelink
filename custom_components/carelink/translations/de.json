@@ -15,6 +15,7 @@
         "description": "Führen Sie das externe Script aus, um die Session Informationen zu erhalten. Diese können als Datei in das Verzeichnis der Carelink Integration kopiert werden, oder die Werte der Parameter können in diese Maske eingegben werden. Wenn Sie sich mit einem Carelink Care Partner-Konto anmelden, geben Sie bitte die Patienten-ID an. Diese sollte der Benutzername des primären Carelink-Kontos sein. Der Scan Intervall bestimmt die Zeit in Sekunden bevor die Daten erneut gesammelt werden.",
         "data": {
           "scan_interval": "Scan Intervall in Sekunden (30-300)",
+          "reading_delay_minutes": "Messwert als verzögert markieren nach (Minuten, 1–1440)",
           "cl_token": "Access Token (optional)",
           "cl_refresh_token": "Refresh Token (optional)",
           "cl_client_id": "Client ID (optional)",
@@ -27,12 +28,20 @@
       },
       "reconfigure": {
 		"title": "Carelink neu konfigurieren",
-		"description": "Aktualisieren Sie Ihre Nightscout-Verbindung oder das Scan-Intervall.",
+		"description": "Ändern Sie das Abfrageintervall, den Grenzwert für verzögerte Messwerte oder die Nightscout-Verbindung.",
         "data": {
           "scan_interval": "Scan Intervall in Sekunden (30-300)",
+          "reading_delay_minutes": "Messwert als verzögert markieren nach (Minuten, 1–1440)",
           "nightscout_url": "Nightscout URL (optional)",
           "nightscout_api": "Nightscout API Secret (optional)"
 		}
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "reading_delayed": {
+        "name": "Messwert verzögert"
       }
     }
   }
