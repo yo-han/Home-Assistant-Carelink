@@ -370,6 +370,16 @@ Use the optional **CareLink status changes and notifications** blueprint with Ho
 
 The blueprint uses normal polling (every 60 seconds by default). Changes appear after CareLink reports them and the next poll succeeds. Changes that start and end between polls can be missed.
 
+### Pump alarm codes
+
+**Check custom templates that match `messageId`.** The **Last alarm** and **Active notification** entities keep the original scalar code in `faultId`. A recognised integer such as `105` or the text `"105"` keeps its legacy message. The synthetic examples `105.5`, `"105.5"` and `"105.50"` now give `UNKNOWN` in Home Assistant and an `Unknown` note in Nightscout when the alarm clears. Earlier versions could show a reservoir message for a different code. Missing and malformed codes also give an unknown message. Descriptive Simplera messages still work.
+
+If you want an alert for every new occurrence, use **New active notification** in the [blueprint above](#automate-status-changes-and-notifications). It works independently of the message text. To filter by a specific code, check the full `faultId` and avoid rounding or converting it to an integer.
+
+**Nightscout upgrades.** CareLink checks the previous 25 hours of local upload fingerprints to avoid resending recognised notes. If two codes shared one old label and time, the unchanged label takes priority when both are present. Older fingerprints cannot always identify the original alarm. Different codes at the same time can now produce separate `Unknown` notes. The notes contain no new fields, and previously uploaded notes stay as they were.
+
+The [reference client](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/SupportClasses/PersistentLookups.vb#L272-L289) treats decimal identifiers separately. The [tests](tests/test_alarm_codes.py) simulate a 780G and a switch to Flex. They establish no new Flex alarm meanings. This change builds on [DBrotkatze’s contribution in #244](https://github.com/yo-han/Home-Assistant-Carelink/pull/244).
+
 ## Dashboard card
 
 Home Assistant groups readings under **Sensors**. Enable **Diagnostic** in the device section to also show connection details, battery levels and device information. The labels follow the Home Assistant system language. Existing entity IDs and custom names stay the same.

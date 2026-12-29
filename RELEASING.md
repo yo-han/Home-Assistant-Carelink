@@ -32,6 +32,12 @@ Include this upgrade notice alongside the other Nightscout changes.
 >
 > No entity migration is required. Flex battery fields remain unconfirmed. Phone and transmitter levels stay unknown on Flex, and time remaining is never converted into a pump percentage.
 
+## Release notes for the first version that includes #237
+
+> **Review alarm templates before upgrading.** Decimal codes no longer match integer alarm messages. An unrecognised decimal or malformed code gives `UNKNOWN` in Home Assistant and `Unknown` in Nightscout. Templates that matched an incorrect reservoir message or decimal text may stop firing. Use the full `faultId` for a specific code or the existing **New active notification** blueprint action for all occurrences. Existing entity IDs, recognised integer codes and descriptive Simplera messages still work.
+>
+> **Nightscout** keeps existing notes. CareLink reuses recent upload fingerprints without extending their 25-hour lifetime. If two codes shared a timestamp and an old label, the original alarm may be ambiguous. When both are present, the unchanged label takes priority. Distinct codes can produce separate `Unknown` notes at the same time.
+
 ## Release steps
 
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.
