@@ -76,13 +76,25 @@ Choose one sign-in method.
 - **Upload logindata.json** to select a JSON file from your device (up to 64 KiB). Home Assistant removes the temporary upload after reading it. Keep the original file private.
 - **Enter login data manually** to copy `access_token`, `refresh_token` and `client_id` from the same file. Include `client_secret` and `mag-identifier` if present.
 
-Care partners following several people should enter the patient's CareLink username. Leaving it blank selects the first active patient on the account.
+Care partners with several active links must choose one CareLink username. A new entry with a single active link saves that choice automatically. If there are no active links, activate one in CareLink and try again. A patient account skips this step.
 
 After CareLink verifies your login, choose how often to check for readings (30–300 seconds, default 60) and when to [flag delayed readings](#highlight-delayed-readings) (1–1440 minutes, default 15).
 
 **Nightscout uploads are off by default.** To enable uploads, select **Upload to Nightscout** and enter both the URL and the API secret on the next screen. Submit to finish setup.
 
 To change these settings, go to **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Leave both Nightscout fields blank to keep an existing connection, or provide both values to replace it. Turn off uploads to remove the saved URL and secret.
+
+### Confirm a link after upgrading
+
+**If your old care partner entry had no saved username, readings and Nightscout uploads pause until you confirm whom to follow.** Even a single remaining link could belong to someone else. An existing explicit choice stays in place.
+
+1. Open **Settings → Devices & services → Carelink → ⋮ → Reconfigure** on the existing entry.
+2. Select the person whose readings belong in this entry’s history. If the person is missing, cancel and restore their link in CareLink first.
+3. Review the polling and Nightscout settings. Keep uploads enabled only if the saved server belongs to this person. Finish the setup to resume updates with the same entities and history.
+
+Before each poll the integration checks that the saved link is active. If it disappears or cannot be verified, updates and uploads pause. Restore the original link in CareLink. Home Assistant retries automatically and clears the repair when the link works again.
+
+**After upgrading**, check that the readings belong to the intended person before resuming automations or uploads. If CareLink cannot verify the person, the integration skips the update and the upload. Check the original account and link in CareLink. Updates resume automatically when the next valid response arrives.
 
 ### Other ways to get login data
 
@@ -119,7 +131,7 @@ Sign in to CareLink in Firefox and complete any CAPTCHA. The script writes `logi
 
 The integration saves the login fields needed for automatic renewal in `/config/carelink_logindata_<entry_id>.json`. A new upload or manual setup uses only the credentials you supplied. The Token Generator option and older installations can still pick up a newer shared file for the same account.
 
-Removing the integration entry removes its private login file, selected person, Nightscout settings and local upload tracking data. The original shared and legacy files remain yours to manage.
+For new selections, the entry stores a fingerprint of the chosen CareLink username. It does not keep a copy of the list of linked people. Removing the integration entry removes its private login file, selected person, Nightscout settings and local upload tracking data. The original shared and legacy files remain yours to manage.
 
 ## Nightscout
 

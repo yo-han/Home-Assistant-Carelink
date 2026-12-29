@@ -14,22 +14,14 @@
         "title": "Use the Token Generator file",
         "description": "After the Token Generator saves /config/carelink_logindata.json, continue to check it. You can try again after replacing the file.",
         "data": {
-          "patientId": "Patient’s CareLink username",
           "use_legacy_file": "Use the older custom_components/carelink/logindata.json file instead"
-        },
-        "data_description": {
-          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
         }
       },
       "upload": {
         "title": "Upload logindata.json",
         "description": "Choose logindata.json on your device. Home Assistant removes the temporary upload after reading it.",
         "data": {
-          "file": "logindata.json",
-          "patientId": "Patient’s CareLink username"
-        },
-        "data_description": {
-          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
+          "file": "logindata.json"
         }
       },
       "manual": {
@@ -40,11 +32,14 @@
           "cl_refresh_token": "refresh_token",
           "cl_client_id": "client_id",
           "cl_client_secret": "client_secret",
-          "cl_mag_identifier": "mag-identifier",
-          "patientId": "Patient’s CareLink username"
-        },
-        "data_description": {
-          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
+          "cl_mag_identifier": "mag-identifier"
+        }
+      },
+      "person": {
+        "title": "Choose whom to follow",
+        "description": "Select the CareLink username for this entry. For an existing entry, confirm the person whose readings belong in its history and on its Nightscout server. If they are missing, cancel and restore their link in CareLink first.",
+        "data": {
+          "patient_key": "CareLink username"
         }
       },
       "settings": {
@@ -82,11 +77,14 @@
       "invalid_nightscout": "Enter both a valid HTTP or HTTPS server URL and its API secret. Omit credentials, query parameters and fragments from the URL.",
       "nightscout_unreachable": "Cannot connect to Nightscout. Check the server URL, API secret and network, then try again.",
       "unknown": "Setup could not finish. Try again or check the Home Assistant logs.",
+      "no_active_links": "No active links found. Activate a link in CareLink, then try again.",
+      "link_unavailable": "CareLink could not verify the selected link. Restore it in CareLink and try again.",
       "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination."
     },
     "abort": {
       "already_configured": "Device is already configured",
-      "reconfigure_successful": "The integration has been reconfigured successfully."
+      "reconfigure_successful": "The integration has been reconfigured successfully.",
+      "selection_changed": "The selection has changed. Open Reconfigure again to review this entry."
     }
   },
   "entity": {
@@ -108,6 +106,14 @@
     }
   },
   "issues": {
+    "confirm_link": {
+      "title": "Confirm whom to follow in CareLink",
+      "description": "This older entry has no saved choice. Readings and Nightscout uploads are paused. Open Settings → Devices & services → Carelink → ⋮ → Reconfigure. Confirm the person previously followed, even if only one link is listed. If they are missing, cancel and restore their link in CareLink first."
+    },
+    "link_unavailable": {
+      "title": "Check the CareLink link",
+      "description": "CareLink could not verify the person to follow. Readings and Nightscout uploads are paused. Restore the original link in CareLink. Home Assistant will retry automatically."
+    },
     "confirm_nightscout": {
       "title": "Confirm the Nightscout destination",
       "description": "Uploads are paused. CareLink readings still update. Reconfigure Carelink and enter the final server URL with the exact path and API secret to resume uploads. Turn off uploads to remove the destination."

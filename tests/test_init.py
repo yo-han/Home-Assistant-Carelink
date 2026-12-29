@@ -93,6 +93,7 @@ async def test_setup_and_unload(monkeypatch, tmp_path, fail_first_refresh):
         "selected",
         config_path=str(tmp_path),
         entry_id="sample",
+        selected_key=None,
     )
     coordinator.async_config_entry_first_refresh.assert_awaited_once()
     hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(

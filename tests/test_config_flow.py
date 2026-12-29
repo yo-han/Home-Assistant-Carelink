@@ -58,7 +58,7 @@ async def test_method_menu_and_missing_file_recheck(flow, tmp_path, mock_token_d
     assert menu["menu_options"] == ["shared", "upload", "manual"]
     with pytest.raises(vol.Invalid):
         menu["data_schema"]({"next_step_id": "settings"})
-    assert list((await flow.async_step_shared())["data_schema"].schema) == ["patientId"]
+    assert not (await flow.async_step_shared())["data_schema"].schema
     missing = await flow.async_step_shared({})
     assert missing["step_id"] == "shared"
     assert missing["errors"] == {"base": "missing_file"}
@@ -66,7 +66,7 @@ async def test_method_menu_and_missing_file_recheck(flow, tmp_path, mock_token_d
 
     source = tmp_path / SHARED_AUTH_FILE
     source.write_text(json.dumps({**mock_token_data, "unrelated": SAMPLE}))
-    form = await flow.async_step_shared({"patientId": "selected"})
+    form = await flow.async_step_shared({})
     assert form["step_id"] == "settings"
     schema = form["data_schema"]
     assert schema({}) == {
@@ -79,7 +79,6 @@ async def test_method_menu_and_missing_file_recheck(flow, tmp_path, mock_token_d
     assert result["data"] == {
         "login_source": "shared",
         "login_data": mock_token_data,
-        "patientId": "selected",
         "scan_interval": 60,
         "reading_delay_minutes": 15,
     }
@@ -116,7 +115,7 @@ async def test_upload_removed_before_network_and_cancellation(
     shared = tmp_path / SHARED_AUTH_FILE
     shared.write_text("unchanged")
     form = await flow.async_step_upload()
-    assert list(form["data_schema"].schema) == ["file", "patientId"]
+    assert list(form["data_schema"].schema) == ["file"]
     assert serialize(form)["data_schema"][0]["selector"]["file"]["accept"].startswith(
         ".json"
     )
@@ -337,7 +336,12 @@ def test_all_languages_cover_menu_help_errors_and_fields():
     folder = Path(config_flow.__file__).parent
     template = json.loads((folder / "strings.json").read_text())["config"]
     for path in (folder / "translations").glob("*.json"):
-        config = json.loads(path.read_text())["config"]
+        translations = json.loads(path.read_text())
+        config = translations["config"]
+        assert config["abort"].keys() == template["abort"].keys()
+        for issue in ("confirm_link", "link_unavailable"):
+            assert translations["issues"][issue]["title"]
+            assert translations["issues"][issue]["description"]
         assert config["error"].keys() == template["error"].keys()
         assert config["step"].keys() == template["step"].keys()
         assert config["step"]["user"]["menu_options"].keys() == {

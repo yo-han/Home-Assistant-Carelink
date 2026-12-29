@@ -20,6 +20,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import (
     AUTH_FILE_PREFIX,
     CarelinkClient,
+    CarelinkLinkUnavailable,
+    CarelinkSelectionRequired,
     CarelinkUnavailable,
     redacted_exception,
     save_login_data,
@@ -46,6 +48,7 @@ def create_client(
         config.get("patientId"),
         config_path=config_path,
         entry_id=entry_id,
+        selected_key=config.get("patient_key"),
     )
     client.login_source = config.get("login_source")
     if "login_data" in config:
@@ -122,7 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove only this entry's private files, never user-supplied sources."""
-
+    ir.async_delete_issue(hass, DOMAIN, repair_id("link", entry.entry_id))
     ir.async_delete_issue(hass, DOMAIN, repair_id("nightscout", entry.entry_id))
 
     def remove_files() -> None:
@@ -172,12 +175,14 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         self.uploader = entry_data.get(UPLOADER)
 
     async def _async_update_data(self) -> dict:
+        issue_id = repair_id("link", self.config_entry.entry_id)
         try:
             if not await self.client.login():
                 raise UpdateFailed("Could not sign in to CareLink")
             response = await self.client.get_recent_data()
             if response is None:
                 raise UpdateFailed("No data received from CareLink")
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             recent_data = response.get("patientData", response) or {}
             timezone = resolve_timezone(recent_data)
             if self.uploader:
@@ -186,6 +191,22 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             data = parse_data(recent_data, timezone)
             _LOGGER.debug("Parsed %d CareLink fields", len(data))
             return data
+        except (CarelinkSelectionRequired, CarelinkLinkUnavailable) as error:
+            confirm = isinstance(error, CarelinkSelectionRequired)
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="confirm_link" if confirm else "link_unavailable",
+            )
+            reason = (
+                "Reconfigure CareLink to confirm the person to follow"
+                if confirm
+                else "Restore the selected link in CareLink to resume updates"
+            )
+            raise UpdateFailed(reason) from None
         except CarelinkUnavailable:
             raise UpdateFailed("CareLink is unavailable") from None
         except (

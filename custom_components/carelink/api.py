@@ -20,6 +20,7 @@ Copyright 2021-2022, Ondrej Wisniewski
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -150,6 +151,39 @@ async def same_origin_request(client, method, url, headers, params, **body):
     return response
 
 
+class CarelinkSelectionRequired(CarelinkUnavailable):
+    """A care partner must confirm the person to follow."""
+
+
+class CarelinkLinkUnavailable(CarelinkUnavailable):
+    """A unique active link could not be verified."""
+
+
+def patient_key(username: str) -> str:
+    """Match the exact CareLink username without storing it in a new entry."""
+    return hashlib.sha256(username.encode()).hexdigest()
+
+
+def active_links(patients) -> dict[str, str]:
+    """Return selectable links, rejecting ambiguous or incomplete active lists."""
+    if not isinstance(patients, list):
+        raise CarelinkUnavailable
+    links = {}
+    for patient in patients:
+        if not isinstance(patient, dict) or not isinstance(patient.get("status"), str):
+            raise CarelinkUnavailable
+        if patient["status"] != "ACTIVE":
+            continue
+        username = patient.get("username")
+        if not isinstance(username, str) or not username.strip():
+            raise CarelinkUnavailable
+        key = patient_key(username)
+        if key in links:
+            raise CarelinkLinkUnavailable
+        links[key] = username
+    return links
+
+
 class CarelinkClient:
     """Carelink Client library"""
 
@@ -163,6 +197,7 @@ class CarelinkClient:
         carelink_patient_id,
         config_path=None,
         entry_id=None,
+        selected_key=None,
     ):
 
         # Auth info
@@ -181,7 +216,12 @@ class CarelinkClient:
         self.__token_rejected = False
 
         # Session info
-        self.__configured_patient_id = carelink_patient_id
+        # Older forms let direct accounts enter their own username here.
+        self.__legacy_patient_id = carelink_patient_id if selected_key is None else None
+        self.__selected_key = (
+            patient_key(carelink_patient_id) if carelink_patient_id else selected_key
+        )
+        self.pending_links = {}
         self.__carelink_patient_id = None
 
         # Config path for storing auth file (unique per entry_id to support multiple instances)
@@ -307,19 +347,23 @@ class CarelinkClient:
             printdbg(f"CareLink request failed: {type(error).__name__}")
         raise CarelinkUnavailable
 
-    def __select_patient(self, patients):
-        """Keep the original patient when the server reorders active links."""
-        if isinstance(patients, list):
-            for patient in patients:
-                if not isinstance(patient, dict) or patient.get("status") != "ACTIVE":
-                    continue
-                username = patient.get("username")
-                if (
-                    not self.__carelink_patient_id
-                    or username == self.__carelink_patient_id
-                ):
-                    return username
-        return None
+    async def __check_links(self):
+        """Only release readings for the saved person, even on a cached session."""
+        self.__carelink_patient_id = None
+        self.pending_links = {}
+        patients = await self.__get_patients()
+        if patients is None:
+            return False
+        links = active_links(patients)
+        if not links:
+            raise CarelinkLinkUnavailable
+        if self.__selected_key is None:
+            self.pending_links = links
+        elif self.__selected_key in links:
+            self.__carelink_patient_id = links[self.__selected_key]
+        else:
+            raise CarelinkLinkUnavailable
+        return True
 
     async def __get_patients(self):
         printdbg("__get_patients()")
@@ -484,25 +528,21 @@ class CarelinkClient:
         if not isinstance(user, dict) or not user.get("role"):
             raise CarelinkUnavailable
 
-        patient_id = self.__configured_patient_id
         is_partner = user["role"] in ("CARE_PARTNER", "CARE_PARTNER_OUS")
-        if is_partner and not patient_id:
-            patients = await self.__get_patients()
-            if patients is None:
+        if is_partner:
+            if not await self.__check_links():
                 return False
-            patient_id = self.__select_patient(patients)
-            if not isinstance(patient_id, str) or not patient_id.strip():
+        else:
+            if user["role"] not in ("PATIENT", "PATIENT_OUS"):
                 raise CarelinkUnavailable
-
-        if (
-            not is_partner
-            and self.__carelink_patient_id
-            and not self.__configured_patient_id
-        ):
-            raise CarelinkUnavailable
+            if (
+                self.__selected_key is not None
+                and self.__legacy_patient_id != details["preferred_username"]
+            ):
+                raise CarelinkLinkUnavailable
+            self.__carelink_patient_id = None
         self.__session_role = "carepartner" if is_partner else "patient"
         self.__session_username = details["preferred_username"]
-        self.__carelink_patient_id = patient_id
         return True
 
     async def __refresh_token(self, config, token_data):
@@ -581,11 +621,25 @@ class CarelinkClient:
         if not self.__initialized:
             return None
         try:
-            return await self.__get_connect_display_message(
+            if self.pending_links:
+                raise CarelinkSelectionRequired
+            response = await self.__get_connect_display_message(
                 self.__session_username,
                 self.__session_role,
                 self.__carelink_patient_id,
             )
+            # Some responses echo the requested identity, others omit it.
+            expected = self.__carelink_patient_id or self.__session_username
+            if isinstance(response, dict):
+                for part in (response, response.get("patientData")):
+                    if not isinstance(part, dict):
+                        continue
+                    for field in ("patientId", "patientUsername"):
+                        if field in part and part[field] != expected:
+                            if self.__session_role == "carepartner":
+                                raise CarelinkLinkUnavailable
+                            raise CarelinkUnavailable
+            return response
         finally:
             self.__refresh_attempted = False
 
@@ -682,6 +736,7 @@ class CarelinkClient:
         """Return False for invalid credentials and raise CarelinkUnavailable on outages."""
         self.__refresh_attempted = False
         if self.__validation_only:
+            self.__initialized = False
             self.__initialized = await self.__execute_init_procedure(self.__token_data)
             return self.__initialized
 
@@ -705,6 +760,9 @@ class CarelinkClient:
                 self.__checking_shared = False
         elif not self.__initialized:
             self.__initialized = await self.__execute_init_procedure(current)
+        elif self.__session_role == "carepartner":
+            self.__initialized = False
+            self.__initialized = await self.__check_links()
         return self.__initialized
 
     def run_in_console(self):
@@ -714,6 +772,8 @@ class CarelinkClient:
             try:
                 if await self.login():
                     print(f"data: {await self.get_recent_data()}")
+            except CarelinkSelectionRequired:
+                print("Specify the linked CareLink username with --patientId.")
             except CarelinkUnavailable:
                 print("CareLink is unavailable. Try again later.")
             finally:

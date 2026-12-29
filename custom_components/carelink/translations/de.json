@@ -14,22 +14,14 @@
         "title": "Datei des Token Generators verwenden",
         "description": "Fahre fort, sobald der Token Generator /config/carelink_logindata.json gespeichert hat. Nach dem Ersetzen der Datei kannst du sie erneut prüfen.",
         "data": {
-          "patientId": "CareLink-Benutzername des Patienten",
           "use_legacy_file": "Stattdessen die ältere Datei custom_components/carelink/logindata.json verwenden"
-        },
-        "data_description": {
-          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
         }
       },
       "upload": {
         "title": "logindata.json hochladen",
         "description": "Wähle logindata.json auf deinem Gerät. Home Assistant löscht die temporäre Datei nach dem Einlesen.",
         "data": {
-          "file": "logindata.json",
-          "patientId": "CareLink-Benutzername des Patienten"
-        },
-        "data_description": {
-          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
+          "file": "logindata.json"
         }
       },
       "manual": {
@@ -40,11 +32,14 @@
           "cl_refresh_token": "refresh_token",
           "cl_client_id": "client_id",
           "cl_client_secret": "client_secret",
-          "cl_mag_identifier": "mag-identifier",
-          "patientId": "CareLink-Benutzername des Patienten"
-        },
-        "data_description": {
-          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
+          "cl_mag_identifier": "mag-identifier"
+        }
+      },
+      "person": {
+        "title": "Person auswählen",
+        "description": "Wähle den CareLink-Benutzernamen für diesen Eintrag. Bestätige bei einem bestehenden Eintrag die Person, zu der der Verlauf und der Nightscout-Server gehören. Fehlt die Person, brich ab und stelle zuerst die Verknüpfung in CareLink wieder her.",
+        "data": {
+          "patient_key": "CareLink-Benutzername"
         }
       },
       "settings": {
@@ -82,11 +77,14 @@
       "invalid_nightscout": "Gib eine gültige HTTP- oder HTTPS-Adresse und das API-Geheimnis ein. Entferne Anmeldedaten, Abfrageparameter und Fragmente aus der URL.",
       "nightscout_unreachable": "Nightscout ist nicht erreichbar. Prüfe Server-URL, API-Geheimnis und Netzwerk und versuche es erneut.",
       "unknown": "Die Einrichtung ist fehlgeschlagen. Versuche es erneut oder prüfe die Home Assistant-Protokolle.",
+      "no_active_links": "Keine aktiven Verknüpfungen gefunden. Aktiviere eine Verknüpfung in CareLink und versuche es erneut.",
+      "link_unavailable": "CareLink konnte die gewählte Verknüpfung nicht bestätigen. Stelle sie in CareLink wieder her und versuche es erneut.",
       "confirm_nightscout": "Gib die genaue Nightscout-URL und das API-Geheimnis ein, um dieses Ziel zu bestätigen."
     },
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",
-      "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert."
+      "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert.",
+      "selection_changed": "Die Auswahl hat sich geändert. Öffne „Neu konfigurieren“ erneut, um den Eintrag zu prüfen."
     }
   },
   "entity": {
@@ -108,6 +106,14 @@
     }
   },
   "issues": {
+    "confirm_link": {
+      "title": "Bestätige die Person in CareLink",
+      "description": "Dieser ältere Eintrag hat keine gespeicherte Auswahl. Messwerte und Nightscout-Uploads sind pausiert. Öffne Einstellungen → Geräte & Dienste → Carelink → ⋮ → Neu konfigurieren. Bestätige die bisherige Person, auch wenn nur eine Verknüpfung angezeigt wird. Fehlt die Person, brich ab und stelle zuerst die Verknüpfung in CareLink wieder her."
+    },
+    "link_unavailable": {
+      "title": "CareLink-Verknüpfung prüfen",
+      "description": "CareLink konnte die Verknüpfung nicht bestätigen. Messwerte und Nightscout-Uploads sind pausiert. Stelle die ursprüngliche Verknüpfung in CareLink wieder her. Home Assistant versucht es automatisch erneut."
+    },
     "confirm_nightscout": {
       "title": "Nightscout-Ziel bestätigen",
       "description": "Uploads sind pausiert. CareLink aktualisiert weiterhin die Messwerte. Konfiguriere Carelink erneut und gib die endgültige Server-URL mit dem genauen Pfad und das API-Geheimnis ein, um Uploads fortzusetzen. Deaktiviere Uploads, um das Ziel zu entfernen."

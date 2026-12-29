@@ -14,22 +14,14 @@
         "title": "Het bestand van de Token Generator gebruiken",
         "description": "Ga verder zodra de Token Generator /config/carelink_logindata.json heeft opgeslagen. Na het vervangen van het bestand kun je het opnieuw laten controleren.",
         "data": {
-          "patientId": "CareLink-gebruikersnaam van de patiënt",
           "use_legacy_file": "Het oudere bestand custom_components/carelink/logindata.json gebruiken"
-        },
-        "data_description": {
-          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
         }
       },
       "upload": {
         "title": "logindata.json uploaden",
         "description": "Kies logindata.json op je apparaat. Home Assistant verwijdert de tijdelijke upload na het inlezen.",
         "data": {
-          "file": "logindata.json",
-          "patientId": "CareLink-gebruikersnaam van de patiënt"
-        },
-        "data_description": {
-          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
+          "file": "logindata.json"
         }
       },
       "manual": {
@@ -40,11 +32,14 @@
           "cl_refresh_token": "refresh_token",
           "cl_client_id": "client_id",
           "cl_client_secret": "client_secret",
-          "cl_mag_identifier": "mag-identifier",
-          "patientId": "CareLink-gebruikersnaam van de patiënt"
-        },
-        "data_description": {
-          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
+          "cl_mag_identifier": "mag-identifier"
+        }
+      },
+      "person": {
+        "title": "Kies wie je wilt volgen",
+        "description": "Kies de CareLink-gebruikersnaam voor deze configuratie. Bevestig bij een bestaande configuratie de persoon bij wie de geschiedenis en de Nightscout-server horen. Ontbreekt die persoon? Annuleer en herstel eerst de koppeling in CareLink.",
+        "data": {
+          "patient_key": "CareLink-gebruikersnaam"
         }
       },
       "settings": {
@@ -82,11 +77,14 @@
       "invalid_nightscout": "Vul een geldig HTTP- of HTTPS-adres en het bijbehorende API-geheim in. Laat aanmeldgegevens, queryparameters en fragmenten weg uit de URL.",
       "nightscout_unreachable": "Verbinding met Nightscout mislukt. Controleer het serveradres, het API-geheim en het netwerk en probeer het opnieuw.",
       "unknown": "De installatie is mislukt. Probeer het opnieuw of controleer de logboeken van Home Assistant.",
+      "no_active_links": "Geen actieve koppelingen gevonden. Activeer een koppeling in CareLink en probeer het opnieuw.",
+      "link_unavailable": "CareLink kon de gekozen koppeling niet verifiëren. Herstel de koppeling in CareLink en probeer het opnieuw.",
       "confirm_nightscout": "Vul de exacte Nightscout-URL en het API-geheim in om deze bestemming te bevestigen."
     },
     "abort": {
       "already_configured": "Apparaat is al geconfigureerd",
-      "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd."
+      "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd.",
+      "selection_changed": "De keuze is gewijzigd. Open Opnieuw configureren om deze configuratie te controleren."
     }
   },
   "entity": {
@@ -108,6 +106,14 @@
     }
   },
   "issues": {
+    "confirm_link": {
+      "title": "Bevestig wie je volgt in CareLink",
+      "description": "Deze oudere configuratie heeft geen opgeslagen keuze. Het ophalen van metingen en uploaden naar Nightscout is gepauzeerd. Ga naar Instellingen → Apparaten & diensten → Carelink → ⋮ → Opnieuw configureren. Bevestig wie je eerder volgde, ook als je maar één koppeling ziet. Ontbreekt die persoon? Annuleer en herstel eerst de koppeling in CareLink."
+    },
+    "link_unavailable": {
+      "title": "Controleer de CareLink-koppeling",
+      "description": "CareLink kon de koppeling niet verifiëren. Het ophalen van metingen en uploaden naar Nightscout is gepauzeerd. Herstel de oorspronkelijke koppeling in CareLink. Home Assistant probeert het automatisch opnieuw."
+    },
     "confirm_nightscout": {
       "title": "Bevestig de Nightscout-bestemming",
       "description": "Uploads zijn gepauzeerd. CareLink blijft metingen ophalen. Configureer Carelink opnieuw en vul de definitieve server-URL met het juiste pad en het API-geheim in om uploads te hervatten. Schakel uploads uit om de bestemming te verwijderen."

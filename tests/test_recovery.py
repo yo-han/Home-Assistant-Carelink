@@ -23,6 +23,7 @@ from custom_components.carelink import (
     config_flow,
     const,
     create_client,
+    repair_id,
 )
 from custom_components.carelink.api import CARELINK_CONFIG_URL
 
@@ -38,7 +39,7 @@ def token_with_payload(**payload):
 async def service(tmp_path, mock_token_data, mock_recent_data):
     """Provide one session with replaceable responses at each step."""
     (tmp_path / "carelink_logindata.json").write_text(json.dumps(mock_token_data))
-    client = create_client({}, str(tmp_path), "sample")
+    client = create_client({"patientId": "selected"}, str(tmp_path), "sample")
     responses = {
         "discovery": {
             "supportedCountries": [{"NL": {"region": "EU"}}],
@@ -489,8 +490,16 @@ async def test_expired_token_recovers_after_outage(
     )
 
 
-async def test_new_login_revalidates_automatic_patient(coordinator, service, tmp_path):
+async def test_new_login_revalidates_automatic_patient(
+    coordinator, service, tmp_path, link_flow
+):
     _, responses, requests = service
+    await link_flow.async_step_shared({})
+    config = (await link_flow.async_step_settings({"scan_interval": 60}))["data"]
+    api.save_login_data(
+        tmp_path / "carelink_logindata_sample.json", config.pop("login_data")
+    )
+    coordinator.client = create_client(config, str(tmp_path), "sample")
     await coordinator.async_refresh()
     assert json.loads(requests[-1][1].content)["patientId"] == "selected"
     coordinator.uploader.send_recent_data.reset_mock()
@@ -536,7 +545,7 @@ async def test_reconfigure_uses_renewed_entry_token(service, tmp_path, monkeypat
     monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
     await flow.async_step_reconfigure({"scan_interval": 60})
     save.assert_called_once()
-    assert requests[-1][0] == "/users/me"
+    assert requests[-1][0] == "/links/patients"
 
 
 async def test_invalid_refresh_does_not_replace_credentials(
@@ -678,7 +687,11 @@ async def test_rejected_token_cannot_fall_back(coordinator, service, token_clock
     requests.clear()
     await coordinator.async_refresh()
     assert not coordinator.last_update_success
-    assert [path for path, _ in requests] == ["/token", "/display/message"]
+    assert [path for path, _ in requests] == [
+        "/token",
+        "/links/patients",
+        "/display/message",
+    ]
     requests.clear()
     await coordinator.async_refresh()
     assert not coordinator.last_update_success
@@ -729,7 +742,6 @@ async def test_candidate_retries_once_after_authorized_renewal(
         assert not saved.exists()
     elif second_status == 200:
         assert await client.login()
-        assert await client.login()
         assert json.loads(saved.read_text()) == updated
     else:
         with pytest.raises(api.CarelinkUnavailable):
@@ -739,6 +751,10 @@ async def test_candidate_retries_once_after_authorized_renewal(
     paths = [path for path, _ in requests]
     assert paths.count("/token") == 1
     assert paths.count(endpoint) == 2
+    if not wizard and second_status == 200:
+        # The next poll verifies the link again without another renewal.
+        assert await client.login()
+        assert sum(path == "/token" for path, _ in requests) == 1
 
 
 @pytest.mark.parametrize("source", ["upload", "manual", "shared"])
@@ -802,6 +818,7 @@ async def test_setup_validates_only_chosen_login_and_keeps_rotation_private(
     )
     result = await flow.async_step_settings({"scan_interval": 60})
     assert result["data"]["login_data"] == responses["/token"]
+    assert result["data"]["patient_key"]
     assert shared.read_bytes() == original
     assert active.read_text() == "untouched"
 
@@ -889,7 +906,7 @@ async def test_same_account_shared_renewal_respects_source_and_requires_login(
             await client.login()
     else:
         assert await client.login()
-        assert requests == []
+        assert [path for path, _ in requests] == ["/links/patients"]
     assert json.loads(saved.read_text()) == mock_token_data
     responses["/users/me"] = {"role": "CARE_PARTNER_OUS"}
     assert await client.login()
@@ -911,3 +928,500 @@ async def test_legacy_config_uses_existing_private_file_before_obsolete_fields(
     client._async_client = original._async_client
     assert await client.login()
     assert json.loads(saved.read_text()) == mock_token_data
+
+
+@pytest.fixture
+async def link_flow(service, tmp_path, monkeypatch):
+    """Run the actual flow and API client against the synthetic CareLink service."""
+    client, _, _ = service
+    monkeypatch.setattr(
+        type(client), "async_client", AsyncMock(return_value=client._async_client)
+    )
+    flow = config_flow.ConfigFlow()
+    flow.hass = HomeAssistant(str(tmp_path))
+    return flow
+
+
+def active(*usernames):
+    return [{"status": "ACTIVE", "username": name} for name in usernames]
+
+
+async def test_multiple_links_require_choice_and_follow_it_after_restart(
+    link_flow, service, caplog, tmp_path
+):
+    """No list position, free text, label, or stale selection can grant access."""
+    import voluptuous as vol
+
+    caplog.set_level(logging.DEBUG)
+    _, responses, requests = service
+    target = "follow-this@example.invalid"
+    other = "other-person@example.invalid"
+    profiles = active(other, target)
+    responses["/links/patients"] = [
+        {"status": "INACTIVE", "username": "not-available"},
+        *profiles,
+    ]
+    form = await link_flow.async_step_shared({})
+    assert form["step_id"] == "person"
+    schema = form["data_schema"]
+    with pytest.raises(vol.Invalid):
+        schema({})
+    with pytest.raises(vol.Invalid):
+        schema({"patient_key": "unrelated"})
+    selector = schema.schema["patient_key"]
+    choices = {item["label"]: item["value"] for item in selector.config["options"]}
+    assert choices.keys() == {other, target}
+    responses["/links/patients"] = profiles[::-1]
+    result = await link_flow.async_step_person(schema({"patient_key": choices[target]}))
+    assert result["step_id"] == "settings"
+    assert "/display/message" not in [path for path, _ in requests]
+    saved = (await link_flow.async_step_settings({"scan_interval": 60}))["data"]
+    assert saved["patient_key"] == choices[target]
+    for order in (profiles, profiles[::-1]):
+        responses["/links/patients"] = order
+        restarted = create_client(json.loads(json.dumps(saved)), str(tmp_path), "test")
+        assert await restarted.login()
+        assert await restarted.get_recent_data()
+        assert json.loads(requests[-1][1].content)["patientId"] == target
+        await restarted.close()
+    assert target not in json.dumps(saved) + caplog.text
+    assert other not in json.dumps(saved) + caplog.text
+
+
+async def test_single_active_link_persisted_without_prompt(
+    link_flow, service, tmp_path
+):
+    _, responses, requests = service
+    form = await link_flow.async_step_shared({})
+    assert form["step_id"] == "settings"
+    saved = (await link_flow.async_step_settings({"scan_interval": 60}))["data"]
+    assert saved["patient_key"]
+    responses["/links/patients"] = active("another", "selected")
+    client = create_client(saved, str(tmp_path), "reloaded")
+    assert await client.login()
+    assert await client.get_recent_data()
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    responses["/links/patients"] = active("another")
+    with pytest.raises(api.CarelinkUnavailable):
+        await client.login()
+    assert await client.get_recent_data() is None
+    assert requests[-1][0] == "/links/patients"
+
+
+@pytest.mark.parametrize("role", ["PATIENT", "PATIENT_OUS"])
+async def test_legacy_direct_account_with_own_username(
+    role, link_flow, service, tmp_path, monkeypatch
+):
+    """The old form allowed a direct account to fill in its own username."""
+    _, responses, requests = service
+    responses["/users/me"] = {"role": role}
+    original = {"scan_interval": 60, "patientId": "testuser"}
+    upgraded = create_client(original, str(tmp_path), "my_entry")
+    assert await upgraded.login()
+    assert await upgraded.get_recent_data()
+    request = json.loads(requests[-1][1].content)
+    assert request["role"] == "patient" and request["username"] == "testuser"
+    assert "patientId" not in request
+
+    monkeypatch.setattr(link_flow.hass, "config_entries", MagicMock())
+    entry = link_flow.hass.config_entries.async_get_entry.return_value
+    entry.data = original
+    entry.entry_id = "my_entry"
+    link_flow.context = {"entry_id": entry.entry_id}
+    save = MagicMock(return_value={"type": "abort", "reason": "reconfigure_successful"})
+    monkeypatch.setattr(link_flow, "async_update_reload_and_abort", save)
+    form = await link_flow.async_step_reconfigure()
+    settings = form["data_schema"]({})
+    result = await link_flow.async_step_reconfigure(settings)
+    assert result["reason"] == "reconfigure_successful"
+    save.assert_called_once()
+    assert "/links/patients" not in [path for path, _ in requests]
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"patientId": "TestUser"},
+        {"patientId": "other"},
+        {"patient_key": api.patient_key("testuser")},
+        {"patientId": "testuser", "patient_key": api.patient_key("other")},
+    ],
+)
+async def test_direct_account_never_adopts_a_partner_selection(
+    selection, link_flow, service, tmp_path
+):
+    _, responses, requests = service
+    responses["/users/me"] = {"role": "PATIENT"}
+    client = create_client(selection, str(tmp_path), "my_entry")
+    with pytest.raises(api.CarelinkLinkUnavailable):
+        await client.login()
+    assert requests[-1][0] == "/users/me"
+    assert "/display/message" not in [path for path, _ in requests]
+
+
+async def test_patient_account_skips_selection(link_flow, service, tmp_path):
+    _, responses, requests = service
+    responses["/users/me"] = {"role": "PATIENT"}
+    assert (await link_flow.async_step_shared({}))["step_id"] == "settings"
+    saved = (await link_flow.async_step_settings({"scan_interval": 60}))["data"]
+    assert "patient_key" not in saved and "patientId" not in saved
+    client = create_client(saved, str(tmp_path), "reloaded")
+    assert await client.login()
+    assert await client.get_recent_data()
+    assert "/links/patients" not in [path for path, _ in requests]
+    assert "patientId" not in json.loads(requests[-1][1].content)
+
+
+async def test_absent_link_and_stale_choice_never_reach_settings(
+    link_flow, service, caplog
+):
+    _, responses, requests = service
+    responses["/links/patients"] = []
+    error = await link_flow.async_step_shared({})
+    assert error["errors"] == {"base": "no_active_links"}
+    responses["/links/patients"] = active("temporary", "another")
+    form = await link_flow.async_step_shared({})
+    selector = form["data_schema"].schema["patient_key"]
+    key = selector.config["options"][0]["value"]
+    responses["/links/patients"] = active("replacement")
+    error = await link_flow.async_step_person({"patient_key": key})
+    assert error["errors"] == {"base": "link_unavailable"}
+    assert requests[-1][0] == "/links/patients"
+    assert "temporary" not in caplog.text
+    link_flow.async_remove()
+    assert not link_flow._pending and not link_flow._choices
+
+
+@pytest.mark.parametrize("names", [("one",), ("one", "two")])
+async def test_legacy_reconfiguration_confirms_before_any_upload(
+    names, link_flow, service, tmp_path, monkeypatch, coordinator
+):
+    """Even a single remaining link need not belong to the previous person."""
+    from homeassistant.helpers import issue_registry as ir
+
+    _, responses, requests = service
+    responses["/links/patients"] = active(*names)
+    original = {
+        "scan_interval": 75,
+        "reading_delay_minutes": 10,
+        "nightscout_url": "https://example.invalid",
+        "nightscout_api": "private",
+    }
+    entry = coordinator.config_entry
+    entry.data = original.copy()
+    coordinator.client = create_client(entry.data, str(tmp_path), entry.entry_id)
+    with pytest.raises(ConfigEntryNotReady):
+        await coordinator.async_config_entry_first_refresh()
+    assert requests[-1][0] == "/links/patients"
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    registry = ir.async_get(coordinator.hass)
+    issue = registry.async_get_issue("carelink", repair_id("link", "sample"))
+    assert "sample" not in issue.issue_id
+    assert issue.translation_key == "confirm_link"
+    assert issue.translation_placeholders is None
+    monkeypatch.setattr(link_flow.hass, "config_entries", MagicMock())
+    link_flow.hass.config_entries.async_get_entry.return_value = entry
+    link_flow.context = {"entry_id": entry.entry_id}
+    save = MagicMock()
+    monkeypatch.setattr(link_flow, "async_update_reload_and_abort", save)
+    form = await link_flow.async_step_reconfigure()
+    assert form["step_id"] == "person"
+    selector = form["data_schema"].schema["patient_key"]
+    key = selector.config["options"][-1]["value"]
+    settings = await link_flow.async_step_person({"patient_key": key})
+    assert settings["step_id"] == "reconfigure"
+    assert entry.data == original
+    save.assert_not_called()
+    nightscout = await link_flow.async_step_reconfigure(settings["data_schema"]({}))
+    assert nightscout["step_id"] == "nightscout"
+    await link_flow.async_step_nightscout({})
+    saved = {**original, "patient_key": key}
+    save.assert_called_once_with(entry, data=saved)
+    assert "/display/message" not in [path for path, _ in requests]
+    coordinator.client = create_client(saved, str(tmp_path), entry.entry_id)
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(requests[-1][1].content)["patientId"] == names[-1]
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+    assert registry.async_get_issue("carelink", repair_id("link", "sample")) is None
+
+
+@pytest.mark.parametrize(
+    "bad_links",
+    [
+        [],
+        active("somebody-else"),
+        active("selected", "selected"),
+        [{"status": "INACTIVE", "username": "selected"}],
+    ],
+)
+async def test_link_checked_before_each_upload_and_restored(
+    bad_links, coordinator, service, caplog
+):
+    from homeassistant.helpers import issue_registry as ir
+
+    caplog.set_level(logging.DEBUG)
+    _, responses, requests = service
+    responses["/links/patients"] = active("somebody-else", "selected")
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    coordinator.uploader.send_recent_data.reset_mock()
+    requests.clear()
+    responses["/links/patients"] = bad_links
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert [path for path, _ in requests] == ["/links/patients"]
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    registry = ir.async_get(coordinator.hass)
+    issue = registry.async_get_issue("carelink", repair_id("link", "sample"))
+    assert issue.translation_key == "link_unavailable"
+    assert "somebody-else" not in str(issue) + caplog.text
+    responses["/links/patients"] = active("selected", "somebody-else")
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+    assert registry.async_get_issue("carelink", repair_id("link", "sample")) is None
+
+
+@pytest.mark.parametrize(
+    ("role", "config", "expected"),
+    [
+        ("PATIENT", {}, "testuser"),
+        ("PATIENT_OUS", {}, "testuser"),
+        ("PATIENT", {"patientId": "testuser"}, "testuser"),
+        ("PATIENT_OUS", {"patientId": "testuser"}, "testuser"),
+        ("CARE_PARTNER", {"patientId": "selected"}, "selected"),
+        ("CARE_PARTNER_OUS", {"patient_key": api.patient_key("selected")}, "selected"),
+    ],
+)
+@pytest.mark.parametrize("field", ["patientId", "patientUsername"])
+@pytest.mark.parametrize("nested", [False, True])
+async def test_wrong_display_identity_never_uploaded(
+    coordinator,
+    service,
+    mock_nightscout_uploader,
+    tmp_path,
+    role,
+    config,
+    expected,
+    field,
+    nested,
+    caplog,
+):
+    """Reject inconsistent identities before processing and resume on a match."""
+    original, responses, requests = service
+    coordinator.client = create_client(config, str(tmp_path), "sample")
+    coordinator.client._async_client = original._async_client
+    coordinator.uploader = mock_nightscout_uploader
+    responses["/users/me"] = {"role": role}
+    message = responses["/display/message"]
+    data = message["patientData"]
+    data.update(
+        clientTimeZoneName="UTC",
+        conduitBatteryStatus="NORMAL",
+        systemStatusMessage="NORMAL",
+        pumpSuspended=False,
+    )
+    data["sgs"] = data["sgs"][:1]
+    data["activeInsulin"]["datetime"] = data["lastConduitDateTime"]
+    data["patientUsername"] = message["patientId"] = expected
+    body = data if nested else message
+    body[field] = "someone-else@example.invalid"
+    posts = []
+
+    def receive(request):
+        posts.append(request.url.path)
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as http:
+        coordinator.uploader._async_client = http
+        await coordinator.async_refresh()
+        assert requests[-1][0] == "/display/message"
+        assert not coordinator.last_update_success
+        assert coordinator.data is None
+        assert not posts
+        assert body[field] not in caplog.text
+        body[field] = expected
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert coordinator.data
+        assert posts == ["/api/v1/devicestatus", "/api/v1/entries"]
+
+
+async def test_stale_reconfiguration_cannot_replace_a_confirmed_choice(
+    link_flow, service, monkeypatch
+):
+    """Two tabs opened on an unconfirmed entry must not overwrite each other."""
+    _, responses, _ = service
+    responses["/links/patients"] = active("first", "second")
+    monkeypatch.setattr(link_flow.hass, "config_entries", MagicMock())
+    entry = link_flow.hass.config_entries.async_get_entry.return_value
+    entry.data = {"scan_interval": 60}
+    entry.entry_id = "sample"
+    link_flow.context = {"entry_id": entry.entry_id}
+    save = MagicMock()
+    monkeypatch.setattr(link_flow, "async_update_reload_and_abort", save)
+    prompt = await link_flow.async_step_reconfigure()
+    choices = prompt["data_schema"].schema["patient_key"].config["options"]
+    await link_flow.async_step_person({"patient_key": choices[0]["value"]})
+    await link_flow.async_step_reconfigure(
+        {"scan_interval": 90, "enable_nightscout": True}
+    )
+    entry.data = {**entry.data, "patient_key": choices[1]["value"]}
+    monkeypatch.setattr(
+        config_flow.NightscoutUploader, "reachServer", AsyncMock(return_value=True)
+    )
+    result = await link_flow.async_step_nightscout(
+        {"nightscout_url": "https://example.invalid", "nightscout_api": "demo"}
+    )
+    assert result["reason"] == "selection_changed"
+    save.assert_not_called()
+
+
+async def test_no_nightscout_payload_for_removed_link(
+    coordinator, service, mock_nightscout_uploader
+):
+    """Inspect actual outbound Nightscout requests, including device status."""
+    _, responses, requests = service
+    posts = []
+
+    def receive(request):
+        posts.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={})
+
+    coordinator.uploader = mock_nightscout_uploader
+    msg = responses["/display/message"]
+    msg["patientId"] = "selected"
+    data = msg["patientData"]
+    data.update(
+        clientTimeZoneName="UTC",
+        conduitBatteryStatus="NORMAL",
+        systemStatusMessage="NORMAL",
+        pumpSuspended=False,
+    )
+    data["sgs"] = data["sgs"][:1]
+    data["activeInsulin"]["datetime"] = data["lastConduitDateTime"]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as http:
+        coordinator.uploader._async_client = http
+        responses["/links/patients"] = active("another")
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert requests[-1][0] == "/links/patients" and not posts
+        responses["/links/patients"] = active("another", "selected")
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+        created = "2024-01-15T12:00:00+00:00"
+        assert posts == [
+            (
+                "/api/v1/devicestatus",
+                {
+                    "device": "MMT-1780",
+                    "created_at": created,
+                    "pump": {
+                        "battery": {"status": "NORMAL", "voltage": 100},
+                        "status": {"status": "NORMAL", "suspended": False},
+                        "reservoir": 50,
+                        "iob": {"bolusiob": 2.5},
+                    },
+                },
+            ),
+            (
+                "/api/v1/entries",
+                {
+                    "device": "Home Assistant Carelink",
+                    "direction": "Flat",
+                    "delta": "null",
+                    "type": "sgv",
+                    "sgv": 120.0,
+                    "date": 1705320000000,
+                    "dateString": created,
+                    "noise": 1,
+                },
+            ),
+        ]
+        posts.clear()
+        responses["/links/patients"] = active("another")
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success and not posts
+
+
+async def test_restart_and_entry_removal_clear_only_the_saved_selection(
+    link_flow, service, tmp_path, monkeypatch
+):
+    """Round-trip the actual Home Assistant entry store across new HA instances."""
+    import inspect
+
+    from homeassistant import config_entries, loader
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components import carelink
+
+    async def open_entries(hass):
+        loader.async_setup(hass)
+        hass.config_entries = config_entries.ConfigEntries(hass, {})
+        await hass.config_entries.async_initialize()
+        if hasattr(dr, "async_setup"):
+            dr.async_setup(hass)
+        await dr.async_load(hass)
+        await er.async_load(hass)
+        return hass.config_entries
+
+    _, responses, requests = service
+    responses["/links/patients"] = active("link-186@example.invalid")
+    await link_flow.async_step_shared({})
+    data = (await link_flow.async_step_settings({"scan_interval": 60}))["data"]
+    key = data["patient_key"]
+    entries = await open_entries(link_flow.hass)
+    monkeypatch.setattr(entries, "async_setup", AsyncMock())
+    credentials = data.pop("login_data")
+    entry = config_entries.ConfigEntry(
+        data=data,
+        discovery_keys={},
+        domain="carelink",
+        minor_version=1,
+        options={},
+        source="user",
+        title="Carelink",
+        unique_id=None,
+        version=1,
+        **(
+            {"subentries_data": ()}
+            if "subentries_data"
+            in inspect.signature(config_entries.ConfigEntry).parameters
+            else {}
+        ),
+    )
+    private = tmp_path / f"carelink_logindata_{entry.entry_id}.json"
+    api.save_login_data(private, credentials)
+    await entries.async_add(entry)
+    await link_flow.hass.async_stop(force=True)
+    store = tmp_path / ".storage" / "core.config_entries"
+    assert (
+        key in store.read_text() and "link-186@example.invalid" not in store.read_text()
+    )
+
+    restarted = HomeAssistant(str(tmp_path))
+    entries = await open_entries(restarted)
+    saved = entries.async_get_entry(entry.entry_id)
+    responses["/links/patients"] = active("other", "link-186@example.invalid")
+    client = create_client(saved.data, str(tmp_path), saved.entry_id)
+    assert await client.login()
+    assert await client.get_recent_data()
+    assert (
+        json.loads(requests[-1][1].content)["patientId"] == "link-186@example.invalid"
+    )
+    await client.close()
+    integration = AsyncMock()
+    integration.async_get_component.return_value = carelink
+    monkeypatch.setattr(
+        loader, "async_get_integration", AsyncMock(return_value=integration)
+    )
+    await entries.async_remove(saved.entry_id)
+    await restarted.async_stop(force=True)
+    assert not private.exists()
+    assert key not in store.read_text()
+    assert (tmp_path / "carelink_logindata.json").exists()
