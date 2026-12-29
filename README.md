@@ -153,6 +153,12 @@ Five binary sensors report whether the pump and glucose sensor are communicating
 
 **Upgrading an automation?** Earlier versions reported missing values as `off`. For confirmed disconnections, use a [State changed trigger](https://www.home-assistant.io/triggers/state/) with `to: "off"`. Leave **From** empty to catch a disconnection after an `unknown` state. A trigger with `from: "on"` would miss that transition. If you also want alerts about missing data, add a separate trigger for `unknown` or `unavailable`.
 
+### Pump suspension
+
+**Pump suspended** is a read-only binary sensor. It works with Nightscout disabled. It shows `on` when CareLink reports `pumpSuspended: true` and `off` for `false`. A missing or unrecognised value gives `unknown`. A failed poll, a missing connection timestamp or connection data at least two hours old gives `unavailable`. **Last low glucose suspended marker** remains a separate historical event.
+
+The sensor updates on the next successful poll (every 60 seconds by default), plus any delay before CareLink receives the change. It cannot control the pump. Your Home Assistant Recorder settings determine whether and how long the state is kept.
+
 ### Battery triggers
 
 In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). For example, **Below 20%** fires when a level drops from 20% to 19%. **Pump battery level** works as before.

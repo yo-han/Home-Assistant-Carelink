@@ -46,6 +46,7 @@ _FIELDS = {
     const.SENSOR_KEY_TIME_IN_RANGE: "timeInRange",
     const.SENSOR_KEY_MAX_AUTO_BASAL_RATE: "maxAutoBasalRate",
     const.SENSOR_KEY_SG_BELOW_LIMIT: "sgBelowLimit",
+    const.PUMP_SUSPENDED: "pumpSuspended",
     const.BINARY_SENSOR_KEY_PUMP_COMM_STATE: "pumpCommunicationState",
     const.BINARY_SENSOR_KEY_SENSOR_COMM_STATE: "gstCommunicationState",
     const.BINARY_SENSOR_KEY_CONDUIT_IN_RANGE: "conduitInRange",

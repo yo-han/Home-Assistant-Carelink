@@ -84,6 +84,7 @@ BINARY_SENSOR_KEY_SENSOR_COMM_STATE = "binary_sensor_sensor_comm_state"
 BINARY_SENSOR_KEY_CONDUIT_IN_RANGE = "binary_sensor_conduit_in_range"
 BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE = "binary_sensor_conduit_pump_in_range"
 BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE = "binary_sensor_conduit_sensor_in_range"
+PUMP_SUSPENDED = "pump_suspended"
 READING_DELAYED = "reading_delayed"
 
 DEVICE_PUMP_SERIAL = "pump serial"
@@ -339,6 +340,13 @@ SENSORS = (
         name="System id",
         icon="mdi:code-tags",
     ),
+)
+
+PUMP_SUSPENDED_SENSOR = BinarySensorEntityDescription(
+    key=PUMP_SUSPENDED,
+    has_entity_name=True,
+    translation_key=PUMP_SUSPENDED,
+    icon="mdi:pause-circle-outline",
 )
 
 READING_DELAY_SENSOR = BinarySensorEntityDescription(

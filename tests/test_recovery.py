@@ -160,8 +160,8 @@ async def test_rejected_token_is_renewed_once(coordinator, service, endpoint, st
 
 
 @pytest.fixture
-async def connectivity_entities(coordinator, service, monkeypatch):
-    """Attach the connectivity sensors to Home Assistant's state machine."""
+async def binary_entities(coordinator, service, monkeypatch):
+    """Attach the binary sensors to Home Assistant's state machine."""
     _, responses, _ = service
     responses["/display/message"]["patientData"]["clientTimeZoneName"] = "UTC"
     now = datetime(2024, 1, 15, 12, 1, tzinfo=UTC)
@@ -182,22 +182,20 @@ async def connectivity_entities(coordinator, service, monkeypatch):
     await binary_sensor.async_setup_entry(
         hass, coordinator.config_entry, entities.extend
     )
-    connections = {}
+    attached = {}
     try:
         for entity in entities:
-            if entity.device_class != "connectivity":
-                continue
             entity.entity_id = f"binary_sensor.{entity.unique_id}"
             entity.add_to_platform_start(hass, platform, None)
             await entity.add_to_platform_finish()
-            connections[entity.entity_description.key] = entity
-        yield connections
+            attached[entity.entity_description.key] = entity
+        yield attached
     finally:
-        for entity in connections.values():
+        for entity in attached.values():
             await entity.async_remove()
 
 
-async def test_connectivity_states(coordinator, service, connectivity_entities):
+async def test_connectivity_states(coordinator, service, binary_entities):
     """A missing flag is distinct from a disconnection and a failed poll."""
     _, responses, _ = service
     endpoint = "/display/message"
@@ -213,9 +211,7 @@ async def test_connectivity_states(coordinator, service, connectivity_entities):
 
     def states():
         return {
-            field: coordinator.hass.states.get(
-                connectivity_entities[key].entity_id
-            ).state
+            field: coordinator.hass.states.get(binary_entities[key].entity_id).state
             for field, key in fields.items()
         }
 
@@ -242,6 +238,58 @@ async def test_connectivity_states(coordinator, service, connectivity_entities):
         raw.update(dict.fromkeys(fields, invalid))
         await coordinator.async_refresh()
         assert states() == dict.fromkeys(fields, "unknown")
+
+
+async def test_pump_suspension(coordinator, service, binary_entities):
+    """Only the current flag indicates suspension, even after an outage."""
+    coordinator.uploader = None
+    _, responses, _ = service
+    endpoint = "/display/message"
+    good = responses[endpoint]
+    raw = good["patientData"]
+    marker = {
+        "type": "LOW_GLUCOSE_SUSPENDED",
+        "timestamp": "2024-01-15T11:00:00.000Z",
+        "reason": "sample",
+    }
+    raw["markers"] = [marker]
+    entity = binary_entities["pump_suspended"]
+
+    def current():
+        return coordinator.hass.states.get(entity.entity_id)
+
+    assert current().state == "unknown"
+    for flag, state in ((False, "off"), (True, "on"), (False, "off")):
+        raw["pumpSuspended"] = flag
+        await coordinator.async_refresh()
+        assert current().state == state
+        changed = current().last_changed
+        await coordinator.async_refresh()
+        assert current().last_changed == changed
+        assert coordinator.data["last_marker_low_glucose_suspend"] == datetime(
+            2024, 1, 15, 11, tzinfo=UTC
+        )
+        assert coordinator.data["last_marker_low_glucose_suspend_attributes"] == marker
+
+    for invalid in (None, 0, 1, "true", "false", {"private": "sample"}):
+        raw["pumpSuspended"] = invalid
+        await coordinator.async_refresh()
+        assert current().state == "unknown"
+        assert "sample" not in str(current().attributes)
+
+    raw["pumpSuspended"] = True
+    await coordinator.async_refresh()
+    assert current().state == "on"
+    responses[endpoint] = 503
+    await coordinator.async_refresh()
+    assert current().state == "unavailable"
+    responses[endpoint] = good
+    del raw["pumpSuspended"]
+    await coordinator.async_refresh()
+    assert current().state == "unknown"
+    raw["pumpSuspended"] = False
+    await coordinator.async_refresh()
+    assert current().state == "off"
 
 
 async def test_reading_delay_recovery(coordinator, service, monkeypatch):
