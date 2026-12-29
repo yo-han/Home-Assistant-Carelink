@@ -85,6 +85,9 @@ async def async_attach_trigger(
         if reading.tzinfo is None or reading > dt_util.utcnow():
             return
         if latest is not None and reading < latest:
+            # An older first poll completes a reload without moving the baseline
+            # backwards or forgetting an interruption that is still in progress.
+            snapshot = False
             return
 
         newer = latest is None or reading > latest

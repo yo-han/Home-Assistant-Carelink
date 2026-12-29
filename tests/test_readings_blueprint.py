@@ -1,8 +1,11 @@
 """Exercise the CareLink readings blueprint through Home Assistant."""
 
 import asyncio
+from pathlib import Path
 
 from homeassistant.core import callback
+from homeassistant.helpers.selector import validate_selector
+from homeassistant.util.yaml import load_yaml_dict
 
 from .blueprints import running_blueprint
 
@@ -200,3 +203,36 @@ async def test_action_receives_only_the_kind_of_change(tmp_path):
                 "description": "CareLink reading",
             }
         ]
+
+
+def test_reading_trigger_description():
+    """The registered trigger must describe all blueprint inputs to HA."""
+    path = (
+        Path(__file__).resolve().parents[1] / "custom_components/carelink/triggers.yaml"
+    )
+    fields = load_yaml_dict(str(path))["_"]["fields"]
+    for key in ("timestamp", "delay", "type"):
+        validate_selector(fields[key]["selector"])
+    assert "readings" in fields["type"]["selector"]["select"]["options"]
+    assert (
+        fields["timestamp"]["selector"]["entity"]["filter"][0]["device_class"]
+        == "timestamp"
+    )
+    assert (
+        fields["delay"]["selector"]["entity"]["filter"][0]["device_class"] == "problem"
+    )
+
+
+async def test_old_reload_snapshot_then_new(tmp_path):
+    events = []
+    async with running_blueprint(tmp_path, "readings", SOURCES | ACTIONS) as hass:
+        observe(hass, events)
+        await update(hass, "2024-01-15T12:05:00Z", "off")
+        await update(hass, "2024-01-15T12:05:00Z", "on")
+        assert events == ["test_delay"]
+        hass.states.async_set(TIMESTAMP, "unavailable", {"restored": True})
+        hass.states.async_set(DELAY, "unavailable", {"restored": True})
+        await update(hass, "2024-01-15T12:00:00Z", "on")
+        assert events == ["test_delay"]
+        await update(hass, "2024-01-15T12:25:00Z", "off")
+        assert events == ["test_delay", "test_reading", "test_recovery"]
