@@ -180,33 +180,22 @@ class NightscoutUploader:
             url,
             headers=headers,
             params=params,
-            data=data,
+            content=data,
             follow_redirects=True,
             timeout=30,
         )
         return response
 
-    def __get_carbs(self, input_insulin, input_meal):
+    @staticmethod
+    def _values_by_timestamp(markers, field):
+        """Keep the last value for each timestamp in first-seen order."""
         result = {}
-        for marker in input_insulin:
-            for entry in marker.items():
-                for meal in input_meal:
-                    if entry[0] in meal:
-                        result[entry[0]] = {"insulin": entry[1], "carb": meal[entry[0]]}
-        return result
-
-    def __get_dict_values(self, input, key, value):
-        result = []
-        for marker in input:
-            markerDict = {}
-            if (
-                key in marker
-                and marker["data"]
-                and marker["data"]["dataValues"]
-                and value in marker["data"]["dataValues"]
-            ):
-                markerDict[marker[key]] = marker["data"]["dataValues"][value]
-                result.append(markerDict)
+        for marker in markers:
+            if "timestamp" not in marker or not marker["data"]:
+                continue
+            values = marker["data"]["dataValues"]
+            if values and field in values:
+                result[marker["timestamp"]] = values[field]
         return result
 
     def __traverse(self, value, key=None):
@@ -216,20 +205,13 @@ class NightscoutUploader:
         else:
             yield key, value
 
-    def __get_treatments(self, input, key, value):
-        result = []
-        for marker in input:
-            markerDict = {}
-            isType = False
-            for k, v in self.__traverse(marker):
-                if key == k and v == value:
-                    isType = True
-                    break
-            if isType:
-                for entry in marker.items():
-                    markerDict[entry[0]] = entry[1]
-                result.append(markerDict)
-        return result
+    def _matching(self, records, key, value):
+        """CareLink may put the matching field inside a nested dictionary."""
+        return [record for record in records if (key, value) in self.__traverse(record)]
+
+    def _insulin_markers(self, markers, activation):
+        insulin = self._matching(markers, "type", "INSULIN")
+        return self._matching(insulin, "activationType", activation)
 
     def __getDataStringFromIso(self, time, tz):
         dt = datetime.fromisoformat(time.replace(".000-00:00", ""))
@@ -250,99 +232,20 @@ class NightscoutUploader:
             dt = dt.replace(tzinfo=default_tz)
         return dt.astimezone(UTC)
 
-    async def __setDeviceStatus(self, rawdata, tz):
-        printdbg("__setDeviceStatus()")
+    async def _upload_batch(self, category, endpoint, convert, *args):
+        """Keep malformed CareLink data from blocking subsequent categories."""
         try:
-            data = self.__getDeviceStatus(rawdata, tz)
+            entries = convert(*args)
         except Exception as error:
             _LOGGER.debug(
-                "Nightscout API: __setDeviceStatus() failed",
+                "Nightscout API: %s conversion failed",
+                category,
                 exc_info=redacted_exception(error),
             )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "devicestatus")
+            return
 
-    async def __setSGS(self, rawdata, tz, last_sg_trend=None):
-        printdbg("__setSGS()")
-        try:
-            data = self.__getSGS(rawdata, tz, last_sg_trend)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setSGS() failed", exc_info=redacted_exception(error)
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "entries")
-
-    async def __setBasal(self, rawdata, tz):
-        printdbg("__setBasal()")
-        try:
-            data = self.__getBasal(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setBasal() failed",
-                exc_info=redacted_exception(error),
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
-
-    async def __setBolus(self, rawdata, tz):
-        printdbg("__setBolus()")
-        try:
-            data = self.__getBolus(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setBolus() failed",
-                exc_info=redacted_exception(error),
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
-
-    async def __setAutoBolus(self, rawdata, tz):
-        printdbg("__setAutoBolus()")
-        try:
-            data = self.__getAutoBolus(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setAutoBolus() failed",
-                exc_info=redacted_exception(error),
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
-
-    async def __setAlarms(self, rawdata, tz):
-        printdbg("__setAlarms()")
-        try:
-            data = self.__getAlarms(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setAlarms() failed",
-                exc_info=redacted_exception(error),
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
-
-    async def __setMsgs(self, rawdata, tz):
-        printdbg("__setMsgs()")
-        try:
-            data = self.__getMsgs(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setMsgs() failed", exc_info=redacted_exception(error)
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
-
-    async def __setAlerts(self, rawdata, tz):
-        printdbg("__setAlerts()")
-        try:
-            data = self.__getAlerts(rawdata, tz)
-        except Exception as error:
-            _LOGGER.debug(
-                "Nightscout API: __setAlerts() failed",
-                exc_info=redacted_exception(error),
-            )
-            data = []
-        return await self.__set_data(self.__nightscout_url, data, "treatments")
+        if await self.__set_data(self.__nightscout_url, entries, endpoint):
+            printdbg(f"sending {category} was ok")
 
     async def __set_data(self, host, data, data_type):
         printdbg("__set_data()")
@@ -383,27 +286,12 @@ class NightscoutUploader:
         printdbg(f"__set_data() {data_type}: uploaded={uploaded}, skipped={skipped}")
         return success
 
-    def __getMsgs(self, rawdata, tz):
-        msgs = self.__get_treatments(
-            rawdata.get("clearedNotifications", []), "type", "MESSAGE"
+    def _notification_entries(self, history, tz, kind):
+        notifications = self._matching(
+            history.get("clearedNotifications", []), "type", kind
         )
-        return self.__getMsgEntries(msgs, tz)
-
-    def __getAlarms(self, rawdata, tz):
-        alarms = self.__get_treatments(
-            rawdata.get("clearedNotifications", []), "type", "ALARM"
-        )
-        return self.__getMsgEntries(alarms, tz)
-
-    def __getAlerts(self, rawdata, tz):
-        alerts = self.__get_treatments(
-            rawdata.get("clearedNotifications", []), "type", "ALERT"
-        )
-        return self.__getMsgEntries(alerts, tz)
-
-    def __getMsgEntries(self, raw, tz):
         result = []
-        for msg in raw:
+        for msg in notifications:
             date, date_string = self.__getDataStringFromIso(msg["dateTime"], tz)
             # Handle both numeric and string faultId values (Simplera sensor uses strings)
             fault_id = msg.get("faultId")
@@ -416,64 +304,26 @@ class NightscoutUploader:
             except (ValueError, TypeError):
                 message_id = str(fault_id) if fault_id else "Unknown"
 
-            if (
-                "additionalInfo" in msg
-                and "sg" in msg["additionalInfo"]
-                and int(msg["additionalInfo"]["sg"]) < 400
-            ):
-                result.append(
-                    {
-                        "timestamp": date,
-                        "enteredBy": NS_USER_AGENT,
-                        "created_at": date_string,
-                        "eventType": "Note",
-                        "glucoseType": "sensor",
-                        "glucose": float(msg["additionalInfo"]["sg"]),
-                        "notes": self.__getNote(message_id),
-                    }
-                )
-            else:
-                result.append(
-                    {
-                        "timestamp": date,
-                        "enteredBy": NS_USER_AGENT,
-                        "created_at": date_string,
-                        "eventType": "Note",
-                        "notes": self.__getNote(message_id),
-                    }
-                )
+            entry = {
+                "timestamp": date,
+                "enteredBy": NS_USER_AGENT,
+                "created_at": date_string,
+                "eventType": "Note",
+            }
+            info = msg.get("additionalInfo", {})
+            if "sg" in info and int(info["sg"]) < 400:
+                entry["glucoseType"] = "sensor"
+                entry["glucose"] = float(info["sg"])
+            entry["notes"] = self.__getNote(message_id)
+            result.append(entry)
         return result
 
     def __getNote(self, msg):
         return msg.replace("BC_SID_", "").replace("BC_MESSAGE_", "")
 
-    def __getBolus(self, raw, tz):
-        meal = self.__get_treatments(raw, "type", "MEAL")
-        meal_carbs = self.__get_dict_values(meal, "timestamp", "amount")
-        insulin = self.__get_treatments(raw, "type", "INSULIN")
-        recomm = self.__get_treatments(insulin, "activationType", "RECOMMENDED")
-        recomm_insulin = self.__get_dict_values(
-            recomm, "timestamp", "deliveredFastAmount"
-        )
-        bolus_carbs = self.__get_carbs(recomm_insulin, meal_carbs)
-        return self.__getMealEntries(bolus_carbs, tz)
-
-    def __getAutoBolus(self, raw, tz):
-        insulin = self.__get_treatments(raw, "type", "INSULIN")
-        autocorr = self.__get_treatments(insulin, "activationType", "AUTOCORRECTION")
-        return self.__getAutoBolusEntries(autocorr, tz)
-
-    def __getBasal(self, raw, tz):
-        basal = self.__get_treatments(raw, "type", "AUTO_BASAL_DELIVERY")
-        return self.__getBasalEntries(basal, tz)
-
-    def __getSGS(self, raw, tz, last_sg_trend=None):
-        sgs = self.__get_treatments(raw, "sensorState", "NO_ERROR_MESSAGE")
-        return self.__getSGSEntries(sgs, tz, last_sg_trend)
-
-    def __getBasalEntries(self, raw, tz):
+    def _basal_entries(self, markers, tz):
         result = []
-        for basal in raw:
+        for basal in self._matching(markers, "type", "AUTO_BASAL_DELIVERY"):
             _, date_string = self.__getDataStringFromIso(basal["timestamp"], tz)
             # CareLink reports the units delivered in one 5-minute auto basal step;
             # Nightscout and its clients expect a rate in U/h.
@@ -490,9 +340,9 @@ class NightscoutUploader:
             )
         return result
 
-    def __getAutoBolusEntries(self, raw, tz):
+    def _auto_bolus_entries(self, markers, tz):
         result = []
-        for corr in raw:
+        for corr in self._insulin_markers(markers, "AUTOCORRECTION"):
             date, date_string = self.__getDataStringFromIso(corr["timestamp"], tz)
             result.append(
                 {
@@ -506,9 +356,16 @@ class NightscoutUploader:
             )
         return result
 
-    def __getMealEntries(self, meals, tz):
+    def _meal_entries(self, markers, tz):
+        meals = self._matching(markers, "type", "MEAL")
+        carbs = self._values_by_timestamp(meals, "amount")
+        recommended = self._insulin_markers(markers, "RECOMMENDED")
+        insulin = self._values_by_timestamp(recommended, "deliveredFastAmount")
+
         result = []
-        for time, info in meals.items():
+        for time, amount in insulin.items():
+            if time not in carbs:
+                continue
             date, date_string = self.__getDataStringFromIso(time, tz)
             result.append(
                 {
@@ -517,8 +374,8 @@ class NightscoutUploader:
                     "created_at": date_string,
                     "eventType": "Meal",
                     "glucoseType": "sensor",
-                    "carbs": info["carb"],
-                    "insulin": info["insulin"],
+                    "carbs": carbs[time],
+                    "insulin": amount,
                 }
             )
         return result
@@ -549,7 +406,7 @@ class NightscoutUploader:
             trend = "NOT COMPUTABLE"
         return trend, delta
 
-    def __getDeviceStatus(self, rawdata, tz):
+    def _device_status(self, rawdata, tz):
         pump = {
             "battery": {
                 "status": rawdata["conduitBatteryStatus"],
@@ -627,20 +484,24 @@ class NightscoutUploader:
         )
         if direction is None:
             _LOGGER.warning(
-                "Unsupported CareLink glucose trend %r; sending NOT COMPUTABLE",
-                trend,
+                "Unsupported CareLink glucose trend, sending NOT COMPUTABLE"
             )
             return "NOT COMPUTABLE"
         return direction
 
-    def __getSGSEntries(self, sgs, tz, last_sg_trend=None):
+    def _sg_entries(self, raw, tz, last_sg_trend=None):
+        sgs = self._matching(raw, "sensorState", "NO_ERROR_MESSAGE")
         result = []
         ordered_sgs = sorted(
             sgs,
             key=lambda sg: self.__getTimestampFromIso(sg["timestamp"]),
         )
-        latest_sg = next(
-            (sg for sg in reversed(ordered_sgs) if float(sg["sg"]) > 0),
+        latest_index = next(
+            (
+                index
+                for index in reversed(range(len(ordered_sgs)))
+                if float(ordered_sgs[index]["sg"]) > 0
+            ),
             None,
         )
 
@@ -649,7 +510,7 @@ class NightscoutUploader:
                 trend, delta = self.__ns_trend(sg, ordered_sgs[count - 1])
             else:
                 trend, delta = "null", "null"
-            if sg is latest_sg:
+            if count == latest_index:
                 trend = self.__getCarelinkTrendDirection(last_sg_trend)
             date, date_string = self.__getDataStringFromIso(sg["timestamp"], tz)
             result.append(
@@ -666,54 +527,51 @@ class NightscoutUploader:
             )
         return result
 
-    async def __slice_recent_data_for_transmission(self, recent_data, tz):
-        # Sending device status
-        response = await self.__setDeviceStatus(recent_data, tz)
-        if response:
-            printdbg("sending device status was ok")
-        # Sending all SGS
-        sgs = recent_data.get("sgs")
-        if sgs is not None:
-            response = await self.__setSGS(sgs, tz, recent_data.get("lastSGTrend"))
-            if response:
-                printdbg("sending SGS entries was ok")
-        else:
-            printdbg("No SGS data available, skipping upload")
-        # Sending Basal, Bolus, Auto Bolus (markers block)
-        markers = recent_data.get("markers")
-        if markers is not None:
-            response = await self.__setBasal(markers, tz)
-            if response:
-                printdbg("sending basal was ok")
-            response = await self.__setBolus(markers, tz)
-            if response:
-                printdbg("sending meal bolus was ok")
-            response = await self.__setAutoBolus(markers, tz)
-            if response:
-                printdbg("sending auto bolus was ok")
-        else:
-            printdbg("No markers data available, skipping basal/bolus upload")
-        # Sending Notifications (notificationHistory block)
-        notification_history = recent_data.get("notificationHistory")
-        if notification_history is not None:
-            response = await self.__setAlarms(notification_history, tz)
-            if response:
-                printdbg("sending alarm notifications was ok")
-            response = await self.__setMsgs(notification_history, tz)
-            if response:
-                printdbg("sending message notifications was ok")
-            response = await self.__setAlerts(notification_history, tz)
-            if response:
-                printdbg("sending alert notifications was ok")
-        else:
-            printdbg("No notification history available, skipping notifications upload")
-
-    # Periodic upload to Nightscout
     async def send_recent_data(self, recent_data, timezone):
-        printdbg("__send_recent_data()")
+        """Upload each Nightscout category in order, then persist successful uploads."""
         await self._load_dedup_state()
         self._purge_old_fingerprints()
-        await self.__slice_recent_data_for_transmission(recent_data, timezone)
+
+        await self._upload_batch(
+            "device status",
+            "devicestatus",
+            self._device_status,
+            recent_data,
+            timezone,
+        )
+
+        sgs = recent_data.get("sgs")
+        if sgs is not None:
+            await self._upload_batch(
+                "SGS entries",
+                "entries",
+                self._sg_entries,
+                sgs,
+                timezone,
+                recent_data.get("lastSGTrend"),
+            )
+
+        markers = recent_data.get("markers")
+        if markers is not None:
+            for name, convert in (
+                ("basal", self._basal_entries),
+                ("meal bolus", self._meal_entries),
+                ("auto bolus", self._auto_bolus_entries),
+            ):
+                await self._upload_batch(name, "treatments", convert, markers, timezone)
+
+        history = recent_data.get("notificationHistory")
+        if history is not None:
+            for kind in ("ALARM", "MESSAGE", "ALERT"):
+                await self._upload_batch(
+                    kind,
+                    "treatments",
+                    self._notification_entries,
+                    history,
+                    timezone,
+                    kind,
+                )
+
         await self._save_dedup_state()
 
     async def __test_server_connection(self):

@@ -2,6 +2,7 @@
 
 import json
 import os
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -11,6 +12,23 @@ import httpx
 import pytest
 
 from custom_components.carelink.nightscout_uploader import NightscoutUploader
+
+
+def _marker(kind, timestamp, **values):
+    return {"type": kind, "timestamp": timestamp, "data": {"dataValues": values}}
+
+
+@pytest.fixture
+def posted_entries(mock_nightscout_uploader):
+    """Capture each Nightscout endpoint and JSON body in upload order."""
+    entries = []
+
+    async def capture(url, headers, data):
+        entries.append((url, json.loads(data)))
+        return httpx.Response(200)
+
+    mock_nightscout_uploader.post_async = capture
+    return entries
 
 
 class TestNightscoutUploaderInit:
@@ -54,11 +72,11 @@ class TestNightscoutUploaderInit:
             "systemStatusMessage": "NORMAL",
             "pumpSuspended": False,
             "markers": [
-                {
-                    "type": "AUTO_BASAL_DELIVERY",
-                    "timestamp": mock_recent_data["lastConduitDateTime"],
-                    "data": {"dataValues": {"bolusAmount": "0.05"}},
-                }
+                _marker(
+                    "AUTO_BASAL_DELIVERY",
+                    mock_recent_data["lastConduitDateTime"],
+                    bolusAmount="0.05",
+                )
             ],
         }
         async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as client:
@@ -74,6 +92,13 @@ class TestNightscoutUploaderInit:
         }
         for request in requests:
             assert request.headers["API-SECRET"] == expected
+            if request.method == "POST":
+                assert request.headers["Content-Type"] == "application/json"
+        assert requests[-1].content == (
+            b'{"enteredBy": "Home Assistant Carelink", "eventType": "Temp Basal", '
+            b'"duration": 5, "absolute": 0.6, "rate": 0.6, '
+            b'"created_at": "2024-01-15T12:00:00+00:00"}'
+        )
 
 
 class TestNightscoutUploaderClient:
@@ -173,6 +198,182 @@ class TestNightscoutUploaderServerConnection:
 class TestNightscoutDataTransformation:
     """Tests for data transformation methods."""
 
+    async def test_send_recent_data_payloads_and_replay(
+        self, mock_nightscout_uploader, mock_recent_data, posted_entries
+    ):
+        """Check all eight upload categories and repeat the same CareLink response."""
+        timestamp = "2024-01-15T12:00:00.000Z"
+        data = {
+            **mock_recent_data,
+            "conduitBatteryStatus": "NORMAL",
+            "systemStatusMessage": "NORMAL",
+            "pumpSuspended": False,
+            "activeInsulin": {"amount": 2.5, "datetime": timestamp},
+            "lastSGTrend": "DOWN",
+            "markers": [
+                _marker(
+                    "INSULIN",
+                    timestamp,
+                    activationType="AUTOCORRECTION",
+                    deliveredFastAmount=0.3,
+                ),
+                _marker(
+                    "INSULIN",
+                    timestamp,
+                    activationType="RECOMMENDED",
+                    deliveredFastAmount=2.1,
+                ),
+                _marker("MEAL", timestamp, amount=32),
+                _marker("AUTO_BASAL_DELIVERY", timestamp, bolusAmount="0.05"),
+            ],
+            "notificationHistory": {
+                "clearedNotifications": [
+                    {"type": "ALERT", "dateTime": timestamp, "faultId": "BC_SID_TEST"},
+                    {
+                        "type": "MESSAGE",
+                        "dateTime": timestamp,
+                        "faultId": "820",
+                        "additionalInfo": {"sg": 400},
+                    },
+                    {
+                        "type": "ALARM",
+                        "dateTime": timestamp,
+                        "faultId": 817,
+                        "additionalInfo": {"sg": 120},
+                    },
+                ]
+            },
+        }
+        original = deepcopy(data)
+        await mock_nightscout_uploader.send_recent_data(data, UTC)
+        assert data == original
+
+        base = "https://nightscout.example.com/api/v1/"
+        assert [url for url, _ in posted_entries] == [
+            base + "devicestatus",
+            base + "entries",
+            base + "entries",
+            *[base + "treatments"] * 6,
+        ]
+        device = "Home Assistant Carelink"
+        created_at = "2024-01-15T12:00:00+00:00"
+        treatment = {"enteredBy": device, "created_at": created_at}
+        event = {**treatment, "timestamp": 1705320000000}
+        note = {**event, "eventType": "Note"}
+        sgv = {"device": device, "type": "sgv", "noise": 1}
+        assert [body for _, body in posted_entries] == [
+            {
+                "device": "MMT-1780",
+                "created_at": created_at,
+                "pump": {
+                    "battery": {"status": "NORMAL", "voltage": 100},
+                    "status": {"status": "NORMAL", "suspended": False},
+                    "reservoir": 50,
+                    "iob": {"bolusiob": 2.5},
+                },
+            },
+            {
+                **sgv,
+                "sgv": 118.0,
+                "direction": "null",
+                "delta": "null",
+                "date": 1705319700000,
+                "dateString": "2024-01-15T11:55:00+00:00",
+            },
+            {
+                **sgv,
+                "sgv": 120.0,
+                "direction": "SingleDown",
+                "delta": 2,
+                "date": 1705320000000,
+                "dateString": created_at,
+            },
+            {
+                **treatment,
+                "eventType": "Temp Basal",
+                "duration": 5,
+                "absolute": 0.6,
+                "rate": 0.6,
+            },
+            {
+                **event,
+                "eventType": "Meal",
+                "glucoseType": "sensor",
+                "carbs": 32,
+                "insulin": 2.1,
+            },
+            {
+                **event,
+                "device": device,
+                "eventType": "Correction Bolus",
+                "insulin": 0.3,
+            },
+            {
+                **note,
+                "notes": "SG_APPROACH_HIGH_LIMIT_CHECK_BG",
+                "glucoseType": "sensor",
+                "glucose": 120.0,
+            },
+            {**note, "notes": "BASAL_STARTED"},
+            {**note, "notes": "TEST"},
+        ]
+
+        device_status = posted_entries[0]
+        posted_entries.clear()
+        await mock_nightscout_uploader.send_recent_data(data, UTC)
+        assert posted_entries == [device_status]
+
+    async def test_meals_follow_insulin_order_and_keep_last_values(
+        self, mock_nightscout_uploader, posted_entries
+    ):
+        """Match exact timestamps, including duplicates, unmatched markers and zeroes."""
+        earlier = "2024-01-15T11:00:00"
+        later = "2024-01-15T12:00:00"
+
+        def insulin(time, amount):
+            return _marker(
+                "INSULIN",
+                time,
+                activationType="RECOMMENDED",
+                deliveredFastAmount=amount,
+            )
+
+        markers = [
+            _marker("MEAL", earlier, amount=10),
+            _marker("MEAL", later, amount=20),
+            _marker("MEAL", "2024-01-15T12:00:01", amount=30),
+            insulin(later, 1),
+            insulin(earlier, 0),
+            insulin(later, 2),
+            insulin("2024-01-15T12:00:02", 3),
+            _marker("MEAL", earlier, amount=0),
+        ]
+        await mock_nightscout_uploader.send_recent_data(
+            {"markers": markers}, ZoneInfo("Europe/Amsterdam")
+        )
+        assert [
+            (body["created_at"], body["carbs"], body["insulin"])
+            for _, body in posted_entries
+        ] == [
+            ("2024-01-15T12:00:00+01:00", 20, 2),
+            ("2024-01-15T11:00:00+01:00", 0, 0),
+        ]
+
+    async def test_repeated_reading_keeps_first_entry(
+        self, mock_nightscout_uploader, posted_entries
+    ):
+        """Only the final occurrence gets the current trend before deduplication."""
+        reading = {
+            "sg": 120,
+            "timestamp": "2024-01-15T12:00:00Z",
+            "sensorState": "NO_ERROR_MESSAGE",
+        }
+        await mock_nightscout_uploader.send_recent_data(
+            {"sgs": [reading, reading], "lastSGTrend": "UP"}, UTC
+        )
+        [(_, entry)] = posted_entries
+        assert entry["direction"] == "null"
+
     @pytest.mark.parametrize(
         ("carelink_values", "expected_pump_values"),
         [
@@ -199,7 +400,11 @@ class TestNightscoutDataTransformation:
         ],
     )
     async def test_send_recent_data_uploads_reservoir_and_pump_iob(
-        self, mock_nightscout_uploader, carelink_values, expected_pump_values
+        self,
+        mock_nightscout_uploader,
+        posted_entries,
+        carelink_values,
+        expected_pump_values,
     ):
         """Send available reservoir and IOB values in their Nightscout fields."""
         recent_data = {
@@ -212,20 +417,10 @@ class TestNightscoutDataTransformation:
             **carelink_values,
         }
 
-        with patch.object(
-            mock_nightscout_uploader,
-            "post_async",
-            new_callable=AsyncMock,
-            return_value=MagicMock(status_code=200),
-        ) as post:
-            await mock_nightscout_uploader.send_recent_data(
-                recent_data, ZoneInfo("UTC")
-            )
-
-        post.assert_awaited_once()
-        args, kwargs = post.await_args
-        assert args == ("https://nightscout.example.com/api/v1/devicestatus",)
-        pump = json.loads(kwargs["data"])["pump"]
+        await mock_nightscout_uploader.send_recent_data(recent_data, UTC)
+        [(url, status)] = posted_entries
+        assert url == "https://nightscout.example.com/api/v1/devicestatus"
+        pump = status["pump"]
         pump_values = {key: pump[key] for key in ("reservoir", "iob") if key in pump}
         assert pump_values == expected_pump_values
 
@@ -270,7 +465,11 @@ class TestNightscoutDataTransformation:
         ],
     )
     async def test_device_status_uses_carelink_measurement_time_on_repeated_polls(
-        self, mock_nightscout_uploader, carelink_timestamps, expected_created_at
+        self,
+        mock_nightscout_uploader,
+        posted_entries,
+        carelink_timestamps,
+        expected_created_at,
     ):
         """Keep old measurements dated when uploading the same snapshot again."""
         recent_data = {
@@ -284,27 +483,20 @@ class TestNightscoutDataTransformation:
             **carelink_timestamps,
         }
 
-        with patch.object(
-            mock_nightscout_uploader,
-            "post_async",
-            new_callable=AsyncMock,
-            return_value=MagicMock(status_code=200),
-        ) as post:
-            for _ in range(2):
-                await mock_nightscout_uploader.send_recent_data(
-                    recent_data, ZoneInfo("Europe/Amsterdam")
-                )
+        for _ in range(2):
+            await mock_nightscout_uploader.send_recent_data(
+                recent_data, ZoneInfo("Europe/Amsterdam")
+            )
 
-        assert post.await_count == 2
+        assert len(posted_entries) == 2
         expected_iob = {"bolusiob": 2.5} if expected_created_at else None
-        for request in post.await_args_list:
-            status = json.loads(request.kwargs["data"])
+        for _, status in posted_entries:
             assert status.get("created_at") == expected_created_at
             assert status["pump"]["reservoir"] == 50
             assert status["pump"].get("iob") == expected_iob
 
     async def test_device_status_preserves_distinct_pump_and_iob_measurement_times(
-        self, mock_nightscout_uploader, mock_recent_data
+        self, mock_nightscout_uploader, mock_recent_data, posted_entries
     ):
         """A previous IOB reading retains its age alongside the latest reservoir."""
         mock_recent_data.update(
@@ -317,36 +509,41 @@ class TestNightscoutDataTransformation:
             }
         )
 
-        with patch.object(
-            mock_nightscout_uploader,
-            "post_async",
-            new_callable=AsyncMock,
-            return_value=MagicMock(status_code=200),
-        ) as post:
-            await mock_nightscout_uploader.send_recent_data(
-                mock_recent_data, ZoneInfo("UTC")
-            )
-
-        pump_status, iob_status = [
-            json.loads(request.kwargs["data"]) for request in post.await_args_list
-        ]
+        await mock_nightscout_uploader.send_recent_data(mock_recent_data, UTC)
+        (_, pump_status), (_, iob_status) = posted_entries
         assert pump_status["created_at"] == "2024-01-15T12:00:00+00:00"
         assert pump_status["pump"]["reservoir"] == 50
         assert "iob" not in pump_status["pump"]
         assert iob_status["created_at"] == "2024-01-15T11:30:00+00:00"
         assert iob_status["pump"] == {"iob": {"bolusiob": 2.5}}
 
-    def test_ns_trend_flat(self, mock_nightscout_uploader):
-        """Test trend calculation for flat glucose."""
-        present = {"sg": 100}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "Flat"
-        assert delta == 0
+    @pytest.mark.parametrize(
+        ("present", "past", "direction", "delta"),
+        [
+            (0, 100, "null", "null"),
+            (100, 0, "null", "null"),
+            (69, 100, "TripleDown", -31),
+            (70, 100, "DoubleDown", -30),
+            (80, 100, "DoubleDown", -20),
+            (85, 100, "SingleDown", -15),
+            (90, 100, "SingleDown", -10),
+            (95, 100, "FortyFiveDown", -5),
+            (97, 100, "FortyFiveDown", -3),
+            (100, 100, "Flat", 0),
+            (103, 100, "FortyFiveUp", 3),
+            (105, 100, "FortyFiveUp", 5),
+            (110, 100, "SingleUp", 10),
+            (115, 100, "SingleUp", 15),
+            (120, 100, "DoubleUp", 20),
+            (130, 100, "DoubleUp", 30),
+            (131, 100, "TripleUp", 31),
+        ],
+    )
+    def test_ns_trend(self, mock_nightscout_uploader, present, past, direction, delta):
+        """Check historical trend boundaries and missing readings."""
+        assert mock_nightscout_uploader._NightscoutUploader__ns_trend(
+            {"sg": present}, {"sg": past}
+        ) == (direction, delta)
 
     def test_get_sgs_entries_uses_carelink_trend_for_latest_reading(
         self, mock_nightscout_uploader
@@ -370,9 +567,7 @@ class TestNightscoutDataTransformation:
             },
         ]
 
-        entries = mock_nightscout_uploader._NightscoutUploader__getSGSEntries(
-            sgs, ZoneInfo("UTC"), "UP"
-        )
+        entries = mock_nightscout_uploader._sg_entries(sgs, ZoneInfo("UTC"), "UP")
 
         assert [entry["sgv"] for entry in entries] == [120, 110, 100]
         assert [entry["direction"] for entry in entries] == [
@@ -412,7 +607,7 @@ class TestNightscoutDataTransformation:
             },
         ]
 
-        entries = mock_nightscout_uploader._NightscoutUploader__getSGSEntries(
+        entries = mock_nightscout_uploader._sg_entries(
             sgs, ZoneInfo("UTC"), carelink_trend
         )
 
@@ -430,229 +625,13 @@ class TestNightscoutDataTransformation:
             }
         ]
 
-        entries = mock_nightscout_uploader._NightscoutUploader__getSGSEntries(
+        entries = mock_nightscout_uploader._sg_entries(
             sgs, ZoneInfo("UTC"), "UNRECOGNIZED"
         )
 
         assert entries[-1]["direction"] == "NOT COMPUTABLE"
         assert "Unsupported CareLink glucose trend" in caplog.text
-
-    async def test_slice_recent_data_passes_carelink_trend_to_sgs(
-        self, mock_nightscout_uploader
-    ):
-        """Forward the raw CareLink trend to the SGV transformation."""
-        sgs = [{"timestamp": "2024-01-15T12:00:00.000Z", "sg": 100}]
-        timezone = ZoneInfo("UTC")
-
-        with (
-            patch.object(
-                mock_nightscout_uploader,
-                "_NightscoutUploader__setDeviceStatus",
-                new_callable=AsyncMock,
-            ),
-            patch.object(
-                mock_nightscout_uploader,
-                "_NightscoutUploader__setSGS",
-                new_callable=AsyncMock,
-            ) as set_sgs,
-        ):
-            await mock_nightscout_uploader._NightscoutUploader__slice_recent_data_for_transmission(
-                {"sgs": sgs, "lastSGTrend": "DOWN"},
-                timezone,
-            )
-
-        set_sgs.assert_awaited_once_with(sgs, timezone, "DOWN")
-
-    def test_ns_trend_single_up(self, mock_nightscout_uploader):
-        """Test trend calculation for slight increase."""
-        present = {"sg": 110}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "SingleUp"
-        assert delta == 10
-
-    def test_ns_trend_single_down(self, mock_nightscout_uploader):
-        """Test trend calculation for slight decrease."""
-        present = {"sg": 90}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "SingleDown"
-        assert delta == -10
-
-    def test_ns_trend_double_up(self, mock_nightscout_uploader):
-        """Test trend calculation for rapid increase."""
-        present = {"sg": 120}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "DoubleUp"
-        assert delta == 20
-
-    def test_ns_trend_double_down(self, mock_nightscout_uploader):
-        """Test trend calculation for rapid decrease."""
-        present = {"sg": 80}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "DoubleDown"
-        assert delta == -20
-
-    def test_ns_trend_zero_values(self, mock_nightscout_uploader):
-        """Test trend calculation with zero glucose values."""
-        present = {"sg": 0}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "null"
-        assert delta == "null"
-
-    # Boundary tests for trend thresholds
-    def test_ns_trend_triple_up(self, mock_nightscout_uploader):
-        """Test trend for delta > 30 (TripleUp)."""
-        present = {"sg": 131}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "TripleUp"
-        assert delta == 31
-
-    def test_ns_trend_triple_down(self, mock_nightscout_uploader):
-        """Test trend for delta < -30 (TripleDown)."""
-        present = {"sg": 69}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        assert trend == "TripleDown"
-        assert delta == -31
-
-    def test_ns_trend_boundary_double_up_at_30(self, mock_nightscout_uploader):
-        """Test trend at boundary delta=30 (should be DoubleUp, not TripleUp)."""
-        present = {"sg": 130}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=30 is NOT > 30, so should be DoubleUp (delta > 15)
-        assert trend == "DoubleUp"
-        assert delta == 30
-
-    def test_ns_trend_boundary_double_down_at_minus_30(self, mock_nightscout_uploader):
-        """Test trend at boundary delta=-30 (should be DoubleDown, not TripleDown)."""
-        present = {"sg": 70}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=-30 is NOT < -30, so should be DoubleDown (delta < -15)
-        assert trend == "DoubleDown"
-        assert delta == -30
-
-    def test_ns_trend_boundary_single_up_at_15(self, mock_nightscout_uploader):
-        """Test trend at boundary delta=15 (should be SingleUp, not DoubleUp)."""
-        present = {"sg": 115}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=15 is NOT > 15, so should be SingleUp (delta > 5)
-        assert trend == "SingleUp"
-        assert delta == 15
-
-    def test_ns_trend_boundary_single_down_at_minus_15(self, mock_nightscout_uploader):
-        """Test trend at boundary delta=-15 (should be SingleDown, not DoubleDown)."""
-        present = {"sg": 85}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=-15 is NOT < -15, so should be SingleDown (delta < -5)
-        assert trend == "SingleDown"
-        assert delta == -15
-
-    def test_ns_trend_forty_five_up(self, mock_nightscout_uploader):
-        """Test trend for small positive delta (FortyFiveUp)."""
-        present = {"sg": 103}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=3 is > 0 but not > 5, so FortyFiveUp
-        assert trend == "FortyFiveUp"
-        assert delta == 3
-
-    def test_ns_trend_forty_five_down(self, mock_nightscout_uploader):
-        """Test trend for small negative delta (FortyFiveDown)."""
-        present = {"sg": 97}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=-3 is < 0 but not < -5, so FortyFiveDown
-        assert trend == "FortyFiveDown"
-        assert delta == -3
-
-    def test_ns_trend_boundary_forty_five_up_at_5(self, mock_nightscout_uploader):
-        """Test trend at boundary delta=5 (should be FortyFiveUp, not SingleUp)."""
-        present = {"sg": 105}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=5 is NOT > 5, so should be FortyFiveUp (delta > 0)
-        assert trend == "FortyFiveUp"
-        assert delta == 5
-
-    def test_ns_trend_boundary_forty_five_down_at_minus_5(
-        self, mock_nightscout_uploader
-    ):
-        """Test trend at boundary delta=-5 (should be FortyFiveDown, not SingleDown)."""
-        present = {"sg": 95}
-        past = {"sg": 100}
-
-        trend, delta = mock_nightscout_uploader._NightscoutUploader__ns_trend(
-            present, past
-        )
-
-        # delta=-5 is NOT < -5, so should be FortyFiveDown (delta < 0)
-        assert trend == "FortyFiveDown"
-        assert delta == -5
+        assert "UNRECOGNIZED" not in caplog.text
 
     def test_get_note(self, mock_nightscout_uploader):
         """Test note formatting."""
@@ -676,9 +655,7 @@ class TestNightscoutDataTransformation:
             }
         ]
 
-        entries = mock_nightscout_uploader._NightscoutUploader__getBasalEntries(
-            markers, ZoneInfo("UTC")
-        )
+        entries = mock_nightscout_uploader._basal_entries(markers, ZoneInfo("UTC"))
 
         assert len(entries) == 1
         assert entries[0]["eventType"] == "Temp Basal"

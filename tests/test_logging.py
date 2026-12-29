@@ -1,6 +1,7 @@
 """Check the formatted logs, including chained exceptions and debug output."""
 
 import logging
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -10,11 +11,13 @@ from custom_components.carelink import (
     DOMAIN,
     UPLOADER,
     async_unload_entry,
-    get_active_notification,
-    get_last_marker,
-    get_sg,
 )
 from custom_components.carelink.config_flow import validate_input
+from custom_components.carelink.parser import (
+    get_active_notification,
+    get_last_marker,
+    latest_readings,
+)
 
 SAMPLE = "sample-170@example.invalid"
 
@@ -23,9 +26,9 @@ SAMPLE = "sample-170@example.invalid"
     ("parse", "args", "expected", "context"),
     [
         (
-            get_sg,
-            ([{"sensorState": "NO_ERROR_MESSAGE", "timestamp": SAMPLE}], 0),
-            None,
+            latest_readings,
+            ([{"sensorState": "NO_ERROR_MESSAGE", "timestamp": SAMPLE}],),
+            [],
             "sg data",
         ),
         (
@@ -56,7 +59,7 @@ async def test_validation_and_unload_errors_are_private(caplog, monkeypatch):
     uploader = AsyncMock()
     client.close.side_effect = RuntimeError(SAMPLE)
     uploader.close.side_effect = RuntimeError(SAMPLE)
-    monkeypatch.setattr(config_flow, "CarelinkClient", lambda *a, **kw: client)
+    monkeypatch.setattr(config_flow, "create_client", lambda *a, **kw: client)
     monkeypatch.setattr(config_flow, "NightscoutUploader", lambda *a: uploader)
     hass, entry = MagicMock(), MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
@@ -81,16 +84,39 @@ async def test_refresh_failure_is_private(mock_carelink_client, caplog):
     assert SAMPLE not in caplog.text
 
 
-async def test_upload_error_is_private(mock_nightscout_uploader, caplog):
+async def test_upload_error_is_private_and_isolated(mock_nightscout_uploader, caplog):
     caplog.set_level(logging.DEBUG)
     uploader = mock_nightscout_uploader
-    marker = {
-        "timestamp": "2026-01-01T00:00:00Z",
-        "type": "AUTO_BASAL_DELIVERY",
-        "data": {"dataValues": {"bolusAmount": SAMPLE}},
+    uploader.post_async = AsyncMock(return_value=MagicMock(status_code=200))
+    timestamp = "2026-01-01T00:00:00Z"
+    data = {
+        "conduitBatteryStatus": "NORMAL",
+        "conduitBatteryLevel": 100,
+        "systemStatusMessage": "NORMAL",
+        "pumpSuspended": False,
+        "medicalDeviceInformation": {"modelNumber": "TEST"},
+        "markers": [
+            {
+                "timestamp": timestamp,
+                "type": "AUTO_BASAL_DELIVERY",
+                "data": {"dataValues": {"bolusAmount": SAMPLE}},
+            },
+            {
+                "timestamp": timestamp,
+                "type": "INSULIN",
+                "data": {
+                    "dataValues": {
+                        "activationType": "AUTOCORRECTION",
+                        "deliveredFastAmount": 0.3,
+                    }
+                },
+            },
+        ],
     }
-    assert not await uploader._NightscoutUploader__setBasal([marker], None)
-    assert "__setBasal" in caplog.text
+    await uploader.send_recent_data(data, UTC)
+    assert uploader.post_async.await_count == 2
+    assert "Correction Bolus" in uploader.post_async.await_args.kwargs["data"]
+    assert "basal" in caplog.text.lower()
     assert "ValueError" in caplog.text
     assert SAMPLE not in caplog.text
 

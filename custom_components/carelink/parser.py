@@ -1,0 +1,279 @@
+"""Translate a CareLink patient response into Home Assistant sensor values."""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from datetime import datetime
+from heapq import nlargest
+from zoneinfo import ZoneInfo
+
+from homeassistant.util.dt import DEFAULT_TIME_ZONE
+
+from . import const
+from .api import redacted_exception
+
+_LOGGER = logging.getLogger(__name__)
+
+_FIELDS = {
+    const.SENSOR_KEY_PUMP_BATTERY_LEVEL: "pumpBatteryLevelPercent",
+    const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: "conduitBatteryLevel",
+    const.SENSOR_KEY_SENSOR_BATTERY_LEVEL: "gstBatteryLevel",
+    const.SENSOR_KEY_SENSOR_DURATION_HOURS: "sensorDurationHours",
+    const.SENSOR_KEY_SENSOR_DURATION_MINUTES: "sensorDurationMinutes",
+    const.SENSOR_KEY_RESERVOIR_LEVEL: "reservoirLevelPercent",
+    const.SENSOR_KEY_RESERVOIR_AMOUNT: "reservoirAmount",
+    const.SENSOR_KEY_RESERVOIR_REMAINING_UNITS: "reservoirRemainingUnits",
+    const.SENSOR_KEY_LASTSG_TREND: "lastSGTrend",
+    const.SENSOR_KEY_TIME_TO_NEXT_CALIB_HOURS: "timeToNextCalibHours",
+    const.SENSOR_KEY_BELOW_HYPO_LIMIT: "belowHypoLimit",
+    const.SENSOR_KEY_ABOVE_HYPER_LIMIT: "aboveHyperLimit",
+    const.SENSOR_KEY_TIME_IN_RANGE: "timeInRange",
+    const.SENSOR_KEY_MAX_AUTO_BASAL_RATE: "maxAutoBasalRate",
+    const.SENSOR_KEY_SG_BELOW_LIMIT: "sgBelowLimit",
+    const.BINARY_SENSOR_KEY_PUMP_COMM_STATE: "pumpCommunicationState",
+    const.BINARY_SENSOR_KEY_SENSOR_COMM_STATE: "gstCommunicationState",
+    const.BINARY_SENSOR_KEY_CONDUIT_IN_RANGE: "conduitInRange",
+    const.BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE: "conduitMedicalDeviceInRange",
+    const.BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE: "conduitSensorInRange",
+    const.DEVICE_PUMP_SERIAL: "conduitSerialNumber",
+    const.DEVICE_PUMP_MODEL: "pumpModelNumber",
+    const.SENSOR_KEY_APP_MODEL_TYPE: "appModelType",
+}
+
+_DEVICE_FIELDS = {
+    const.SENSOR_KEY_MEDICAL_DEVICE_MANUFACTURER: "manufacturer",
+    const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER: "modelNumber",
+    const.SENSOR_KEY_MEDICAL_DEVICE_HARDWARE_REVISION: "hardwareRevision",
+    const.SENSOR_KEY_MEDICAL_DEVICE_FIRMWARE_REVISION: "firmwareRevision",
+    const.SENSOR_KEY_MEDICAL_DEVICE_SYSTEM_ID: "systemId",
+}
+
+_MARKERS = {
+    "MEAL": (
+        const.SENSOR_KEY_LAST_MEAL_MARKER,
+        const.SENSOR_KEY_LAST_MEAL_MARKER_ATTRS,
+    ),
+    "INSULIN": (
+        const.SENSOR_KEY_LAST_INSULIN_MARKER,
+        const.SENSOR_KEY_LAST_INSULIN_MARKER_ATTRS,
+    ),
+    "AUTO_BASAL_DELIVERY": (
+        const.SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER,
+        const.SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER_ATTRS,
+    ),
+    "AUTO_MODE_STATUS": (
+        const.SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER,
+        const.SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER_ATTRS,
+    ),
+    "LOW_GLUCOSE_SUSPENDED": (
+        const.SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER,
+        const.SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER_ATTRS,
+    ),
+}
+
+
+def resolve_timezone(raw: dict) -> ZoneInfo:
+    """Use the same timezone for CareLink sensors and Nightscout uploads."""
+    try:
+        name = const.MS_TIMEZONE_TO_IANA_MAP.get(
+            raw.get("clientTimeZoneName"), DEFAULT_TIME_ZONE
+        )
+        return ZoneInfo(str(name))
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot set CareLink timezone", exc_info=redacted_exception(error)
+        )
+        return ZoneInfo("Europe/London")
+
+
+def convert_date_to_isodate(date: str) -> datetime:
+    """Read the CareLink wall time before applying the patient's timezone."""
+    date_iso = re.sub(r"\.\d{3}Z$", "+00:00", date)
+    return datetime.fromisoformat(date_iso).replace(tzinfo=None)
+
+
+def latest_readings(sgs: list) -> list[dict]:
+    """Select the two most recent valid readings, newest first."""
+    try:
+        return nlargest(
+            2,
+            (
+                sg
+                for sg in sgs
+                if "sensorState" in sg and sg["sensorState"] == "NO_ERROR_MESSAGE"
+            ),
+            key=lambda sg: convert_date_to_isodate(sg["timestamp"]),
+        )
+    except Exception as error:
+        _LOGGER.error(
+            "CareLink sg data could not be tracked", exc_info=redacted_exception(error)
+        )
+        return []
+
+
+def _mmol(mgdl: float) -> float:
+    return round(mgdl * 0.0555, 2)
+
+
+def _glucose(raw: dict, timezone: ZoneInfo) -> dict:
+    average = raw.get("averageSG")
+    data = {
+        const.SENSOR_KEY_AVG_GLUCOSE_MGDL: average,
+        const.SENSOR_KEY_AVG_GLUCOSE_MMOL: _mmol(average)
+        if average is not None
+        else None,
+    }
+    readings = latest_readings(raw.get("sgs", []))
+    if readings:
+        current = readings[0]
+        data[const.SENSOR_KEY_LASTSG_TIMESTAMP] = convert_date_to_isodate(
+            current["timestamp"]
+        ).replace(tzinfo=timezone)
+        data[const.SENSOR_KEY_LASTSG_MMOL] = _mmol(current["sg"])
+        data[const.SENSOR_KEY_LASTSG_MGDL] = current["sg"]
+        if len(readings) == 2:
+            data[const.SENSOR_KEY_SG_DELTA] = float(current["sg"]) - float(
+                readings[1]["sg"]
+            )
+    return data
+
+
+def _active_insulin(insulin: dict | None, timezone: ZoneInfo) -> dict:
+    if not insulin:
+        return {
+            const.SENSOR_KEY_ACTIVE_INSULIN: None,
+            const.SENSOR_KEY_ACTIVE_INSULIN_ATTRS: {},
+        }
+    amount = insulin.get("amount")
+    if amount is None:
+        return {}
+    amount = float(amount)
+    if amount < 0 or math.isnan(amount):
+        return {}
+    data = {const.SENSOR_KEY_ACTIVE_INSULIN: round(amount, 2)}
+    if "datetime" in insulin:
+        data[const.SENSOR_KEY_ACTIVE_INSULIN_ATTRS] = {
+            "last_update": convert_date_to_isodate(insulin["datetime"]).replace(
+                tzinfo=timezone
+            )
+        }
+    return data
+
+
+def get_active_notification(last_alarm: dict, notifications: dict) -> dict | None:
+    """Match the alarm against CareLink's cleared notifications."""
+    try:
+        cleared = notifications["clearedNotifications"]
+        if not cleared:
+            return None
+        for entry in sorted(
+            cleared,
+            key=lambda item: convert_date_to_isodate(item["dateTime"]),
+            reverse=True,
+        ):
+            if last_alarm["GUID"] == entry["referenceGUID"]:
+                return None
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot parse the active notification", exc_info=redacted_exception(error)
+        )
+    return last_alarm
+
+
+def _alarm_message(fault_id: int | str | None) -> str:
+    if fault_id is None:
+        return "UNKNOWN"
+    try:
+        return const.CARELINK_CODE_MAP.get(int(fault_id), "UNKNOWN")
+    except (ValueError, TypeError):
+        # Simplera sensors already supply a descriptive string.
+        return str(fault_id)
+
+
+def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
+    data = {
+        const.SENSOR_KEY_LAST_ALARM: None,
+        const.SENSOR_KEY_LAST_ALARM_ATTRS: {},
+        const.SENSOR_KEY_ACTIVE_NOTIFICATION: None,
+        const.SENSOR_KEY_ACTIVE_NOTIFICATION_ATTRS: {},
+    }
+    alarm = raw.get("lastAlarm")
+    if not alarm or "dateTime" not in alarm:
+        return data
+
+    local = convert_date_to_isodate(alarm["dateTime"])
+    timestamp = local.replace(tzinfo=timezone)
+    attributes = {
+        **alarm,
+        "dateTime": local,
+        "messageId": _alarm_message(alarm.get("faultId")),
+    }
+    data[const.SENSOR_KEY_LAST_ALARM] = timestamp
+    data[const.SENSOR_KEY_LAST_ALARM_ATTRS] = attributes
+    if get_active_notification(attributes, raw["notificationHistory"]):
+        data[const.SENSOR_KEY_ACTIVE_NOTIFICATION] = timestamp
+        data[const.SENSOR_KEY_ACTIVE_NOTIFICATION_ATTRS] = attributes
+    return data
+
+
+def get_last_marker(marker_type: str, markers: list) -> dict | None:
+    """Read the latest marker of one type without stripping fields from the response."""
+    try:
+        latest = max(
+            (item for item in markers if item["type"] == marker_type),
+            key=lambda item: convert_date_to_isodate(item["timestamp"]),
+            default=None,
+        )
+        if latest is None:
+            return None
+        return {
+            "DATETIME": convert_date_to_isodate(latest["timestamp"]),
+            "ATTRS": {
+                key: value
+                for key, value in latest.items()
+                if key not in {"version", "kind", "index", "views"}
+            },
+        }
+    except KeyError:
+        _LOGGER.debug("Incomplete CareLink marker of type '%s'", marker_type)
+    except Exception as error:
+        _LOGGER.error(
+            "Cannot parse the marker with type '%s'",
+            marker_type,
+            exc_info=redacted_exception(error),
+        )
+    return None
+
+
+def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
+    """Build the sensor snapshot without changing the source response."""
+    data = {key: raw.get(field) for key, field in _FIELDS.items()}
+    data[const.SENSOR_KEY_CLIENT_TIMEZONE] = raw.get(
+        "clientTimeZoneName", DEFAULT_TIME_ZONE
+    )
+    data[const.DEVICE_PUMP_NAME] = (
+        f"{raw.get('firstName', 'Name')} {raw.get('lastName', 'Unvailable')}"
+    )
+    device = raw.get("medicalDeviceInformation")
+    if device is not None:
+        data.update({key: device.get(field) for key, field in _DEVICE_FIELDS.items()})
+
+    if last_update := raw.get("lastConduitDateTime"):
+        data[const.SENSOR_KEY_UPDATE_TIMESTAMP] = convert_date_to_isodate(
+            last_update
+        ).replace(tzinfo=timezone)
+    therapy = raw.get("therapyAlgorithmState") or {}
+    data[const.SENSOR_KEY_ACTIVE_BASAL_PATTERN] = therapy.get("autoModeShieldState")
+    data.update(_glucose(raw, timezone))
+    data.update(_active_insulin(raw.get("activeInsulin"), timezone))
+    data.update(_alarms(raw, timezone))
+
+    markers = raw.get("markers", [])
+    for kind, (key, attrs_key) in _MARKERS.items():
+        marker = get_last_marker(kind, markers)
+        data[key] = marker["DATETIME"].replace(tzinfo=timezone) if marker else None
+        if marker:
+            data[attrs_key] = marker["ATTRS"]
+    return data
