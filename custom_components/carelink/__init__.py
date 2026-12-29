@@ -146,7 +146,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for number, person in selections.items():
             scope = person_scope(entry.entry_id, number)
             uploader = _create_uploader(
-                hass, person, scope, allow_redirects=len(selections) == 1
+                hass, person, scope, allow_redirects=PEOPLE not in config
             )
             if uploader:
                 entry_data[UPLOADER][number] = uploader

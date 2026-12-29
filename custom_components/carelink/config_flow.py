@@ -563,9 +563,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 error = "confirm_nightscout"
             else:
                 # Even paths on one host may belong to different people.
-                multiple = self._number is not None and (
-                    "patient_key" in self._pending
-                    or len(selected_people(self._original)) > 1
+                # Keep direct URLs mandatory after removing a selection, too.
+                multiple = PEOPLE in (self._original or {}) or (
+                    self._number is not None and "patient_key" in self._pending
                 )
                 error = await validate_nightscout(
                     url, secret, allow_redirects=not multiple

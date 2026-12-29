@@ -173,8 +173,8 @@ Enter your Nightscout URL and API secret. For a new or replacement destination, 
 
 - If the stored path contains capital letters, **uploads pause on upgrade**. CareLink readings continue. Older versions used the lowercase path. Check the exact address on your server. To resume, choose **Reconfigure**, keep uploads enabled and enter both the final URL and API secret. Leaving the fields blank cannot confirm a paused destination. Turning uploads off removes both settings.
 - A saved URL with mixed-case embedded credentials can also require confirmation. Use a direct URL without embedded credentials when reconfiguring. Check **Settings → System → Repairs** for the prompt.
-- If the URL redirects to a different host, scheme or port, enter the final address directly. Uploads stop at a change of destination. With one person, redirects within the same scheme, host and port continue to work.
-- When following several people, use the direct server URL for each person. CareLink blocks all Nightscout redirects, even to a different path on the same host.
+- If the URL redirects to a different host, scheme or port, enter the final address directly. Uploads stop at a change of destination. Configurations that have only ever followed one person still allow redirects within the same scheme, host and port.
+- Before adding a second person, set a direct server URL for each person. From then on, CareLink blocks all Nightscout redirects, even to a different path on the same host. This still applies if you later remove everyone except one person.
 - A direct URL without embedded credentials and with a lowercase path needs no change.
 
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.

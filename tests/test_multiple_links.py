@@ -596,11 +596,56 @@ async def test_redirect_between_two_people_stops_at_the_chosen_path(
         assert_destinations(
             sent, {FIRST: [], SECOND: ["devicestatus", "entries", "treatments"]}
         )
-        failures.clear()
+
+
+@pytest.mark.parametrize("removed", ["1", "2"])
+@pytest.mark.parametrize("action", ["upload", "validate"])
+async def test_keep_direct_urls_after_removal(tmp_path, household, removed, action):
+    """Use only the remaining person's direct URL, including after reload."""
+    _, _, _, sent, failures = household
+    person, path, other = (
+        (FIRST, "/Family", "/family")
+        if removed == "2"
+        else (SECOND, "/family", "/Family")
+    )
+    endpoint = "/api/v1/devicestatus"
+    async with running_blueprint(tmp_path, "readings", SOURCES) as hass:
+        entry = await install(hass)
+        await add_second(hass, entry, upload=True)
+        sent.clear()
+        if action == "upload":
+            failures[path + endpoint] = other + endpoint
+        screen = await manage(hass, entry, "remove_person")
+        await finish(hass, screen, {"person": removed})
+        if action == "upload":
+            assert [url for url, _, _ in sent] == [path + endpoint]
+            assert_destinations(
+                sent,
+                {
+                    FIRST: ["devicestatus"] if person == FIRST else [],
+                    SECOND: ["devicestatus"] if person == SECOND else [],
+                },
+            )
+        else:
+            sent.clear()
+            endpoint += ".json"
+            failures[path + endpoint] = other + endpoint
+            screen = await manage(hass, entry, "configure_person")
+            screen = await submit(hass, screen, {"enable_nightscout": True})
+            screen = await submit(hass, screen, DESTINATIONS[person])
+            assert [url for url, _, _ in sent] == [path + endpoint]
+            assert screen["errors"] == {"base": "nightscout_unreachable"}
+
+
+async def test_original_single_person_redirect(tmp_path, household):
+    """An entry never used for multiple people retains same-origin redirects."""
+    _, _, _, sent, failures = household
+    async with running_blueprint(tmp_path, "readings", SOURCES) as hass:
+        entry = await install(hass)
         failures["/Family/api/v1/devicestatus"] = "/Family/redirect"
         sent.clear()
-        screen = await manage(hass, entry, "remove_person")
-        await finish(hass, screen, {"person": "2"})
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
         assert [p for p, _, _ in sent] == [
             "/Family/api/v1/devicestatus",
             "/Family/redirect",
