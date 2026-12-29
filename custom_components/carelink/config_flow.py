@@ -36,7 +36,7 @@ from .const import (
     READING_DELAY_MINUTES,
     SCAN_INTERVAL,
 )
-from .nightscout_uploader import NightscoutUploader
+from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -284,10 +284,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 and self._entry.data.get("nightscout_url")
                 and self._entry.data.get("nightscout_api")
             ):
-                return self._finish()
-            error = await validate_nightscout(url, secret)
+                if not nightscout_needs_confirmation(self._entry.data):
+                    return self._finish()
+                error = "confirm_nightscout"
+            else:
+                error = await validate_nightscout(url, secret)
             if not error:
                 self._pending.update(nightscout_url=url, nightscout_api=secret)
+                if nightscout_needs_confirmation(self._pending):
+                    self._pending["nightscout_path_confirmed"] = True
                 return self._finish()
             errors["base"] = error
         return self.async_show_form(
@@ -304,7 +309,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _finish(self, *, disable_uploads: bool = False) -> FlowResult:
         if self._entry is None:
             return self.async_create_entry(title="Carelink", data=self._pending)
-        data = {**self._entry.data, **self._pending}
+        data = dict(self._entry.data)
+        if disable_uploads or "nightscout_url" in self._pending:
+            data.pop("nightscout_path_confirmed", None)
+        data.update(self._pending)
         if disable_uploads:
             data.pop("nightscout_url", None)
             data.pop("nightscout_api", None)

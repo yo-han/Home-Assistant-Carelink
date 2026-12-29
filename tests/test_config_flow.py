@@ -298,11 +298,23 @@ async def test_nightscout_unreachable_keeps_running_entry(
     assert entry.data == orig
 
 
-async def test_reconfigure_preserves_or_disables_nightscout(flow, monkeypatch):
+@pytest.mark.parametrize(
+    "destination",
+    [
+        {"nightscout_url": "https://EXAMPLE.invalid/normal"},
+        {
+            "nightscout_url": "https://example.invalid/Confirmed",
+            "nightscout_path_confirmed": True,
+        },
+    ],
+)
+async def test_reconfigure_preserves_or_disables_nightscout(
+    flow, monkeypatch, destination
+):
     flow.context = {"entry_id": "sample"}
     entry = flow.hass.config_entries.async_get_entry.return_value
     flow.hass.data["carelink"] = {"sample": {}}
-    entry.data = {**entry.data, **NIGHTSCOUT}
+    entry.data = {**entry.data, **NIGHTSCOUT, **destination}
     save = MagicMock()
     monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
     form = await flow.async_step_reconfigure()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from asyncio import CancelledError
 from collections.abc import Mapping
@@ -13,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -23,7 +25,7 @@ from .api import (
     save_login_data,
 )
 from .const import CLIENT, COORDINATOR, DOMAIN, SCAN_INTERVAL, UPLOADER
-from .nightscout_uploader import NightscoutUploader
+from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -59,6 +61,11 @@ async def close_client(client: CarelinkClient | NightscoutUploader, name: str) -
         _LOGGER.warning("Failed to close %s", name, exc_info=redacted_exception(error))
 
 
+def repair_id(kind: str, entry_id: str) -> str:
+    """Keep local entry IDs out of the Repairs included in diagnostics."""
+    return f"{kind}_{hashlib.sha256(entry_id.encode()).hexdigest()}"
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CareLink from a config entry."""
     config_path = hass.config.path()
@@ -78,7 +85,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry_data: dict[str, Any] = {
         CLIENT: create_client(config, config_path, entry.entry_id)
     }
-    if config.get("nightscout_url") and config.get("nightscout_api"):
+    issue = repair_id("nightscout", entry.entry_id)
+    paused = nightscout_needs_confirmation(config)
+    if paused:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="confirm_nightscout",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, issue)
+    if not paused and config.get("nightscout_url") and config.get("nightscout_api"):
         entry_data[UPLOADER] = NightscoutUploader(
             config["nightscout_url"],
             config["nightscout_api"],
@@ -102,6 +122,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove only this entry's private files, never user-supplied sources."""
+
+    ir.async_delete_issue(hass, DOMAIN, repair_id("nightscout", entry.entry_id))
 
     def remove_files() -> None:
         for name in (

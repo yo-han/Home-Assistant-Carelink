@@ -41,6 +41,24 @@ def printdbg(msg):
         print(msg)
 
 
+def _api_url(host, endpoint):
+    """Append the endpoint before HTTPX normalizes the complete request path."""
+    return f"{host.rstrip('/')}/api/v1/{endpoint}"
+
+
+def nightscout_needs_confirmation(config):
+    """Do not silently change a destination validated with an older client."""
+    url = config.get("nightscout_url")
+    if not url or not config.get("nightscout_api"):
+        return False
+    try:
+        current = httpx.URL(_api_url(url, "devicestatus.json"))
+        previous = httpx.URL(_api_url(url.lower(), "devicestatus.json"))
+    except httpx.InvalidURL:
+        return True
+    return current != previous and config.get("nightscout_path_confirmed") is not True
+
+
 class NightscoutUploader:
     """Nightscout Uploader library"""
 
@@ -49,7 +67,7 @@ class NightscoutUploader:
     ):
 
         # Nightscout info
-        self.__nightscout_url = nightscout_url.lower().rstrip("/")
+        self.__nightscout_url = nightscout_url
         self.__hashedSecret = hashlib.sha512(
             nightscout_secret.encode("utf-8")
         ).hexdigest()
@@ -239,7 +257,7 @@ class NightscoutUploader:
         if len(data) == 0:
             return False
         success = True
-        url = f"{host}/api/v1/{data_type}"
+        url = _api_url(host, data_type)
         skipped = 0
         uploaded = 0
         try:
@@ -562,7 +580,7 @@ class NightscoutUploader:
         await self._save_dedup_state()
 
     async def __test_server_connection(self):
-        url = f"{self.__nightscout_url}/api/v1/devicestatus.json"
+        url = _api_url(self.__nightscout_url, "devicestatus.json")
         response = await self.fetch_async(url, headers=self.__common_headers, params={})
         if response.status_code == 200:
             self.__is_reachable = True

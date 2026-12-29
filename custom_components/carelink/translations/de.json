@@ -81,7 +81,8 @@
       "cannot_connect": "CareLink ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
       "invalid_nightscout": "Gib eine gültige HTTP- oder HTTPS-Adresse und das API-Geheimnis ein. Entferne Anmeldedaten, Abfrageparameter und Fragmente aus der URL.",
       "nightscout_unreachable": "Nightscout ist nicht erreichbar. Prüfe Server-URL, API-Geheimnis und Netzwerk und versuche es erneut.",
-      "unknown": "Die Einrichtung ist fehlgeschlagen. Versuche es erneut oder prüfe die Home Assistant-Protokolle."
+      "unknown": "Die Einrichtung ist fehlgeschlagen. Versuche es erneut oder prüfe die Home Assistant-Protokolle.",
+      "confirm_nightscout": "Gib die genaue Nightscout-URL und das API-Geheimnis ein, um dieses Ziel zu bestätigen."
     },
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",
@@ -104,6 +105,12 @@
           }
         }
       }
+    }
+  },
+  "issues": {
+    "confirm_nightscout": {
+      "title": "Nightscout-Ziel bestätigen",
+      "description": "Uploads sind pausiert. CareLink aktualisiert weiterhin die Messwerte. Konfiguriere Carelink erneut und gib die endgültige Server-URL mit dem genauen Pfad und das API-Geheimnis ein, um Uploads fortzusetzen. Deaktiviere Uploads, um das Ziel zu entfernen."
     }
   }
 }
