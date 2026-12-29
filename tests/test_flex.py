@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import test_multiple_links as links
 from .blueprints import running_blueprint
-from .pump_780g import Pump, check_glucose
+from .pump_780g import Pump, battery_events, check_glucose
 
 service = links.service
 household = links.household
@@ -78,6 +78,96 @@ def measure(raw, now, glucose, trend):
         reservoirRemainingUnits=45,
         pumpSuspended=True,
     )
+
+
+async def test_flex_battery_sources(pump):
+    """Only an explicit pump percentage can supply a Flex battery level."""
+    raw = pump.raw
+    switch_to_flex(raw)
+    raw.update(pumpBatteryLevelTime=42, pumpBatteryIconSelection=3)
+    raw.pop("pumpBatteryLevelPercent")
+
+    async def check(expected):
+        await pump.poll()
+        battery = pump.state("pump_battery_level")
+        assert battery.attributes["device_class"] == "battery"
+        assert battery.attributes["unit_of_measurement"] == "%"
+        (status,) = pump.uploads("devicestatus")
+        if expected is None:
+            assert battery.state == "unknown"
+            assert "battery" not in status["pump"]
+        else:
+            assert float(battery.state) == expected
+            assert status["pump"]["battery"] == {"percent": expected}
+        for key in ("conduit_battery_status", "sensor_battery_level"):
+            source = pump.state(key)
+            assert source.state == "unknown"
+            assert "unit_of_measurement" not in source.attributes
+            assert "device_class" not in source.attributes
+            assert "state_class" not in source.attributes
+
+    await check(None)
+    raw["pumpBatteryLevelPercent"] = 100
+    await check(100)
+    raw["conduitBatteryLevel"] = 0
+    await check(100)
+    raw["gstBatteryLevel"] = 0
+    await check(100)
+    raw["pumpBatteryLevelPercent"] = 0
+    raw.update(conduitBatteryLevel=100, gstBatteryLevel=80)
+    await check(0)
+    # Even familiar family and sensor labels cannot establish Flex support.
+    raw["medicalDeviceFamily"] = "NGP"
+    for kind in ("MMT-5120", "OEM", "DISPOSABLE", "DURABLE"):
+        raw["cgmInfo"]["sensorType"] = kind
+        raw["pumpBatteryLevelPercent"] = 19.5
+        await check(19.5)
+    for invalid in (-1, 101, 255, None, False, "20", "low"):
+        raw["pumpBatteryLevelPercent"] = invalid
+        await check(None)
+    raw["pumpBatteryLevelPercent"] = 42
+    await check(42)
+    del raw["pumpBatteryLevelPercent"]
+    await check(None)
+
+
+async def test_flex_battery_threshold(pump):
+    """Keep the native HA trigger attached across a change of pump."""
+    raw = pump.raw
+    battery = pump.row("pump_battery_level")
+    phone = pump.row("conduit_battery_status")
+    transmitter = pump.row("sensor_battery_level")
+    async with battery_events(pump.hass, battery.device_id) as hits:
+        # Positive controls on a recognised 780G with a rechargeable transmitter.
+        for field, row in (
+            ("conduitBatteryLevel", phone),
+            ("gstBatteryLevel", transmitter),
+        ):
+            raw[field] = 19
+            await pump.poll()
+            assert hits == [row.entity_id]
+            hits.clear()
+            raw[field] = 100
+            await pump.poll()
+
+        switch_to_flex(raw)
+        raw.update(
+            conduitBatteryLevel=19, gstBatteryLevel=19, pumpBatteryLevelPercent=20
+        )
+        await pump.poll()
+        assert hits == []
+        for invalid in (-1, 255, "low", None):
+            for value in (20, invalid, 19):
+                raw["pumpBatteryLevelPercent"] = value
+                await pump.poll()
+                assert hits == []
+
+        for low in (19, 0):
+            hits.clear()
+            for value in (100, 20, low, low):
+                raw["pumpBatteryLevelPercent"] = value
+                await pump.poll()
+                assert hits == ([battery.entity_id] if value < 20 else [])
 
 
 async def test_switch_and_reload(pump, monkeypatch):

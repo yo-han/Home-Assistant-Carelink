@@ -1,12 +1,16 @@
 """Shared 780G simulation with real HA alerts and mock Nightscout uploads."""
 
+import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import trigger
+from homeassistant.setup import async_setup_component
 
 from . import test_multiple_links as links
 from .blueprints import running_blueprint
@@ -101,3 +105,41 @@ async def observe_notifications(pump):
 
     pump.hass.bus.async_listen("test_notification", observe)
     return events
+
+
+@asynccontextmanager
+async def battery_events(hass, device_id):
+    """Observe all batteries crossing below 20% on one HA device."""
+    pytest.importorskip("homeassistant.components.battery.trigger")
+    assert await async_setup_component(hass, "battery", {})
+    config = await trigger.async_validate_trigger_config(
+        hass,
+        [
+            {
+                "platform": "battery.level_crossed_threshold",
+                "target": {"device_id": [device_id]},
+                "options": {
+                    "behavior": "each",
+                    "threshold": {"type": "below", "value": {"number": 20}},
+                },
+            }
+        ],
+    )
+    hits = []
+
+    async def record(variables, context=None):
+        hits.append(variables["trigger"]["entity_id"])
+
+    detach = await trigger.async_initialize_triggers(
+        hass,
+        config,
+        record,
+        "automation",
+        "CareLink battery",
+        logging.getLogger(__name__).log,
+    )
+    assert detach is not None
+    try:
+        yield hits
+    finally:
+        detach()

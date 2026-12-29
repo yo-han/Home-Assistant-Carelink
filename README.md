@@ -264,7 +264,7 @@ For [#234](https://github.com/yo-han/Home-Assistant-Carelink/issues/234), compar
 | [Europe with Simplera Sync](https://news.minimed.com/2026-11-17-MiniMed-Launches-MiniMed-Flex-TM-%2C-its-Smallest-and-Most-Discrete-Insulin-Pump%2C-in-Europe) | Simulated Dutch care partner account | Compare three consecutive measurements locally |
 | [US with Instinct by Abbott](https://news.minimed.com/2026-08-17-MiniMeds-Smallest-App-Controlled-Insulin-Pump-Now-Shipping-with-the-Worlds-Smallest-Sensor) | Simulated US care partner account | Repeat the comparison independently |
 
-[The tests](tests/test_flex.py) assume both sensors use the existing CareLink data format. Home Assistant showed the expected measurement times, glucose in both units, trend, reservoir units, active insulin and suspension. A newer phone connection left an old glucose sample [delayed](#highlight-delayed-readings). The tests also checked uploads to a mock Nightscout server. Phone and transmitter battery levels remain unverified and show `unknown`.
+[The tests](tests/test_flex.py) assume both sensors use the existing CareLink data format. Home Assistant showed the expected measurement times, glucose in both units, trend, reservoir units, active insulin and suspension. A newer phone connection left an old glucose sample [delayed](#highlight-delayed-readings). The tests also checked uploads to a mock Nightscout server. See [battery triggers](#battery-triggers) for the limits of each battery reading.
 
 **Keep the existing CareLink entry** if you follow the same person. In the simulation, entity IDs, device assignments for both people and settings survived the switch and a reload. Check the linked person, the Nightscout destination if enabled, and **Last glucose update** before relying on existing automations. **Last connection update** alone cannot confirm a new measurement.
 
@@ -324,7 +324,9 @@ The sensor updates on the next successful poll (every 60 seconds by default), pl
 
 ### Battery triggers
 
-In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). For example, **Below 20%** fires when a level drops from 20% to 19%. **Pump battery level** works as before.
+**Check pump battery automations after upgrading.** For every model, **Pump battery level** uses only a numeric `pumpBatteryLevelPercent` from 0 to 100 inclusive. Zero is a valid reading. Missing values, text (including `"20"`), booleans and out-of-range numbers now give `unknown`. Automations that treated a negative value as a low battery may stop firing. The entity ID stays the same.
+
+In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). On Home Assistant Core 2026.12.3 and 2026.12.4, **Below 20%** fired for a drop from 20% to 19% or 0%. A change from 20% through `unknown` to 19% did not fire. If you also want to know when data goes missing, add a separate state trigger for `unknown`.
 
 Two more entities support this trigger when CareLink identifies a MiniMed 780G. The integration checks the `NGP` family and a [known 780G model number](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Models/DeviceModelMap.vb#L105-L116) using the [model rules above](#how-home-assistant-identifies-a-pump). The family alone cannot identify the pump.
 
@@ -335,7 +337,11 @@ Two more entities support this trigger when CareLink identifies a MiniMed 780G. 
 
 **Upgrading an existing installation?** All entity IDs stay the same. If the device or encoding is unconfirmed, the affected entity now shows `unknown` and has no percentage unit or battery trigger. This includes the transmitter battery on disposable sensors. The checks rely on public implementations and device reports. Other models may use different encodings.
 
-A missing or invalid level, including [status codes such as −1 and 255](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L603-L607), shows as `unknown`. An actual 0% reading stays at 0%.
+A missing or invalid transmitter level, including [status codes such as −1 and 255](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L603-L607), shows as `unknown`. An actual 0% reading stays at 0%.
+
+**MiniMed Flex (MMT-8062).** The [Flex technical guide](https://www.minimed.com/content/dam/documents/en-us/minimed-flex-technical-guide.pdf#page=117) distinguishes remaining pump time from phone charge. A [desktop client](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Forms/Form1.vb#L852-L861) uses `pumpBatteryLevelTime` as minutes for [Flex battery display](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Forms/Form1.vb#L6871-L6880). CareLink for Home Assistant never estimates a pump percentage from time remaining, an icon, the phone or the transmitter.
+
+[Flex tests](tests/test_flex.py) use simulated replies. For both European Simplera Sync and US Instinct, we still need [field confirmation](https://github.com/yo-han/Home-Assistant-Carelink/issues/236) of which battery fields CareLink supplies, their units and any missing-value codes. The phone and transmitter stay `unknown` without battery triggers. A rechargeable pump can be paired with a disposable sensor.
 
 ### Temporary target (exercise mode)
 

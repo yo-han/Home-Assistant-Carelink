@@ -52,7 +52,6 @@ _OTHER_PUMP_BANNERS = {
 }
 
 _FIELDS = {
-    const.SENSOR_KEY_PUMP_BATTERY_LEVEL: "pumpBatteryLevelPercent",
     const.SENSOR_KEY_SENSOR_DURATION_HOURS: "sensorDurationHours",
     const.SENSOR_KEY_SENSOR_DURATION_MINUTES: "sensorDurationMinutes",
     const.SENSOR_KEY_TIME_TO_NEXT_CALIB_HOURS: "timeToNextCalibHours",
@@ -198,13 +197,16 @@ def insulin_units(value: object) -> int | float | None:
 
 def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | None]:
     """Omit unsupported sources. A known source with no reading keeps its key."""
-    if raw.get("medicalDeviceFamily") != "NGP" or model not in _MINIMED_780G_MODELS:
-        return {}
     levels = {
-        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: percentage(
-            raw.get("conduitBatteryLevel")
+        const.SENSOR_KEY_PUMP_BATTERY_LEVEL: percentage(
+            raw.get("pumpBatteryLevelPercent")
         )
     }
+    if raw.get("medicalDeviceFamily") != "NGP" or model not in _MINIMED_780G_MODELS:
+        return levels
+    levels[const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL] = percentage(
+        raw.get("conduitBatteryLevel")
+    )
     cgm = raw.get("cgmInfo")
     if isinstance(cgm, dict) and cgm.get("sensorType") == "DURABLE":
         levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = percentage(
