@@ -327,6 +327,87 @@ async def test_reading_delay_recovery(coordinator, service, monkeypatch):
     assert [path for path, _ in requests].count(endpoint) == 5
 
 
+async def test_temp_target_recovery(
+    coordinator, service, binary_entities, monkeypatch, caplog
+):
+    """A repeated CareLink response cannot renew a temporary target."""
+    caplog.set_level(logging.DEBUG)
+    coordinator.uploader = None
+    _, responses, _ = service
+    endpoint = "/display/message"
+    good = responses[endpoint]
+    raw = good["patientData"]
+    entity = binary_entities["temp_target"]
+    now = datetime(2024, 1, 15, 12, 1, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+
+    async def check(state, minutes=None):
+        await coordinator.async_refresh()
+        current = coordinator.hass.states.get(entity.entity_id)
+        assert current.state == state
+        if minutes is None:
+            assert "time_remaining" not in current.attributes
+        else:
+            assert current.attributes["time_remaining"] == minutes
+        assert "private-banner" not in str(current.attributes)
+        assert "private-banner" not in caplog.text
+
+    active = {"type": "TEMP_TARGET", "timeRemaining": 3, "notes": "private-banner"}
+    raw["pumpBannerState"] = [active]
+    await check("on", 2)
+    responses[endpoint] = 503
+    await check("unavailable")
+    responses[endpoint] = good
+    now += timedelta(minutes=1, seconds=59)
+    await check("on", 1)
+    now += timedelta(seconds=1)
+    await check("unknown")
+    raw["lastConduitDateTime"] = "2024-01-15T12:03:00.000Z"
+    await check("on", 3)
+    raw["pumpBannerState"] = []
+    await check("off")
+    del raw["pumpBannerState"]
+    await check("unknown")
+    del raw["lastConduitDateTime"]
+    await check("unavailable")
+    raw["lastConduitDateTime"] = "2024-01-15T12:03:00.000Z"
+    raw["pumpBannerState"] = [active]
+    await check("on", 3)
+    binary_entities.pop("temp_target")
+    await entity.async_remove()
+    assert coordinator.hass.states.get(entity.entity_id) is None
+
+
+async def test_temp_target_restart(coordinator, service, monkeypatch):
+    """A new coordinator must rely exclusively on its first report."""
+    _, responses, _ = service
+    raw = responses["/display/message"]["patientData"]
+    raw["clientTimeZoneName"] = "UTC"
+    raw["pumpBannerState"] = [{"type": "TEMP_TARGET", "timeRemaining": 5}]
+    now = datetime(2024, 1, 15, 12, 2, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    hass = coordinator.hass
+    entry = coordinator.config_entry
+    entry_data = hass.data[const.DOMAIN][entry.entry_id]
+    del entry_data[const.UPLOADER]
+    for expected in (True, None):
+        fresh = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+        entry_data[const.COORDINATOR] = fresh
+        try:
+            await fresh.async_config_entry_first_refresh()
+            entities = []
+            await binary_sensor.async_setup_entry(hass, entry, entities.extend)
+            target = next(e for e in entities if e.translation_key == "temp_target")
+            assert target.available
+            assert target.is_on is expected
+            assert target.extra_state_attributes == (
+                {"time_remaining": 3} if expected else {}
+            )
+        finally:
+            await fresh.async_shutdown()
+        now += timedelta(minutes=5)
+
+
 async def test_poll_recovery(coordinator, service):
     _, responses, _ = service
     await coordinator.async_refresh()

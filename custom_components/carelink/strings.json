@@ -52,6 +52,14 @@
       },
       "reading_delayed": {
         "name": "Reading delayed"
+      },
+      "temp_target": {
+        "name": "Temporary target active",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Time remaining (minutes)"
+          }
+        }
       }
     }
   }

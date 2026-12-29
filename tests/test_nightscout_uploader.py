@@ -198,8 +198,11 @@ class TestNightscoutUploaderServerConnection:
 class TestNightscoutDataTransformation:
     """Tests for data transformation methods."""
 
+    @pytest.mark.parametrize(
+        "banners", [[], [{"type": "TEMP_TARGET", "timeRemaining": 45}]]
+    )
     async def test_send_recent_data_payloads_and_replay(
-        self, mock_nightscout_uploader, mock_recent_data, posted_entries
+        self, mock_nightscout_uploader, mock_recent_data, posted_entries, banners
     ):
         """Check all eight upload categories and repeat the same CareLink response."""
         timestamp = "2024-01-15T12:00:00.000Z"
@@ -208,6 +211,7 @@ class TestNightscoutDataTransformation:
             "conduitBatteryStatus": "NORMAL",
             "systemStatusMessage": "NORMAL",
             "pumpSuspended": False,
+            "pumpBannerState": banners,
             "activeInsulin": {"amount": 2.5, "datetime": timestamp},
             "lastSGTrend": "DOWN",
             "markers": [

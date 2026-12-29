@@ -18,6 +18,8 @@ from .const import (
     READING_DELAY_MINUTES,
     READING_DELAY_SENSOR,
     SENSOR_KEY_LASTSG_TIMESTAMP,
+    TEMP_TARGET_REMAINING,
+    TEMP_TARGET_SENSOR,
 )
 from .entity import CarelinkEntity
 
@@ -40,6 +42,13 @@ async def async_setup_entry(
             unique_id=f"{DOMAIN}_{entry.entry_id}_{PUMP_SUSPENDED_SENSOR.key}",
         )
     )
+    entities.append(
+        CarelinkTempTargetEntity(
+            coordinator,
+            TEMP_TARGET_SENSOR,
+            unique_id=f"{DOMAIN}_{entry.entry_id}_{TEMP_TARGET_SENSOR.key}",
+        )
+    )
     async_add_entities([*entities, CarelinkReadingDelayEntity(coordinator, entry)])
 
 
@@ -51,6 +60,15 @@ class CarelinkBooleanEntity(CarelinkEntity, BinarySensorEntity):
         """Only explicit booleans confirm the state."""
         value = self.coordinator.data.get(self.entity_description.key)
         return value if isinstance(value, bool) else None
+
+
+class CarelinkTempTargetEntity(CarelinkBooleanEntity):
+    """Report exercise mode and the estimated remaining minutes."""
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        minutes = self.coordinator.data.get(TEMP_TARGET_REMAINING)
+        return {"time_remaining": minutes} if minutes is not None else {}
 
 
 class CarelinkReadingDelayEntity(CarelinkEntity, BinarySensorEntity):

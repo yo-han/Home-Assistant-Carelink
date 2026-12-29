@@ -45,6 +45,14 @@
             },
             "reading_delayed": {
                 "name": "Mesure en retard"
+            },
+            "temp_target": {
+                "name": "Objectif temporaire actif",
+                "state_attributes": {
+                    "time_remaining": {
+                        "name": "Temps restant (minutes)"
+                    }
+                }
             }
         }
     }

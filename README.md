@@ -174,6 +174,19 @@ Two more entities support this trigger when CareLink identifies a MiniMed 780G. 
 
 A missing or invalid level, including [status codes such as −1 and 255](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L603-L607), shows as `unknown`. An actual 0% reading stays at 0%.
 
+### Temporary target (exercise mode)
+
+**Temporary target active** is a read-only binary sensor. It works with Nightscout disabled and adds no Nightscout uploads.
+
+- `on` means CareLink reports a `TEMP_TARGET` banner in `pumpBannerState`. If CareLink supplies a duration, the `time_remaining` attribute estimates minutes left, rounded up. An active banner without a usable duration has no countdown.
+- `off` means the current banner list is empty or contains only other recognised banners. Cancelling early takes effect on the next poll that reports the change.
+- `unknown` means the banner list is missing, incomplete or unrecognised, the report time is ambiguous or in the future, or the estimated end has passed without a new report.
+- `unavailable` means the poll failed or the connection timestamp is missing or at least two hours old.
+
+Each poll subtracts elapsed time since `lastConduitDateTime` in UTC. Repeated reports and restarts cannot reset the countdown. Home Assistant's history and automation trace settings determine retention.
+
+The sensor adapts [@ultrasecreth's proposal in #158](https://github.com/yo-han/Home-Assistant-Carelink/pull/158). It interprets `timeRemaining` as minutes, following [Pumpkin's 780G mapping](https://github.com/biscuitj/pumpkin/blob/cb43232f71526755af8af57cf2b7f0410b13d572/bridge/src/carelink-data.js#L251-L253) and the [CareLink desktop client](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L997-L1009).
+
 ## Dashboard card
 
 To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.

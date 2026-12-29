@@ -45,6 +45,14 @@
       },
       "reading_delayed": {
         "name": "Messwert verzögert"
+      },
+      "temp_target": {
+        "name": "Temporäres Ziel aktiv",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Verbleibende Zeit (Minuten)"
+          }
+        }
       }
     }
   }

@@ -43,7 +43,7 @@ async def setup_entities(coordinator, entry_id="test", **config):
     for platform in (sensor, binary_sensor):
         await platform.async_setup_entry(hass, entry, entities.extend)
     by_id = {entity.unique_id: entity for entity in entities}
-    assert len(by_id) == len(entities) == 45
+    assert len(by_id) == len(entities) == 46
     return by_id
 
 
@@ -94,6 +94,13 @@ async def test_platform_metadata(coordinator, device_name):
     assert not suspended.extra_state_attributes
     other = await setup_entities(coordinator, "other")
     assert "carelink_other_pump_suspended" in other
+    assert "carelink_other_temp_target" in other
+    target = entities["carelink_test_temp_target"]
+    assert isinstance(target, BinarySensorEntity)
+    assert target.device_info == expected_device
+    assert target.device_class is None
+    assert target.has_entity_name
+    assert target.translation_key == "temp_target"
 
 
 async def test_values_follow_coordinator_updates(coordinator):
@@ -303,3 +310,91 @@ async def test_reading_delay_wall_clock(
     coordinator.data = parse_data(mock_recent_data, resolve_timezone(mock_recent_data))
     entities = await setup_entities(coordinator)
     assert entities["carelink_test_reading_delayed"].is_on is expected
+
+
+async def test_temp_target_snapshot(coordinator, monkeypatch, caplog):
+    """Only the current pump banner can confirm a temporary target."""
+    now = datetime(2026, 1, 15, 12, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    target = (await setup_entities(coordinator))["carelink_test_temp_target"]
+    raw = {
+        "lastConduitDateTime": "2026-01-15T12:00:00.000Z",
+        "sgs": [
+            {
+                "sg": 150,
+                "sensorState": "NO_ERROR_MESSAGE",
+                "timestamp": "2026-01-15T11:55",
+            }
+        ],
+        "markers": [{"type": "TEMP_TARGET", "timestamp": "2026-01-15T11:00"}],
+    }
+
+    def check(expected, attributes):
+        coordinator.data = parse_data(raw, UTC)
+        assert target.available
+        assert target.is_on is expected
+        assert target.extra_state_attributes == attributes
+
+    check(None, {})
+    other = {"type": "TEMP_BASAL", "timeRemaining": 30}
+    active = {"type": "TEMP_TARGET", "timeRemaining": 45, "notes": "private-banner"}
+    raw["pumpBannerState"] = [other, active]
+    check(True, {"time_remaining": 45})
+    assert "private-banner" not in repr(coordinator.data)
+    assert "private-banner" not in caplog.text
+    raw["pumpBannerState"] = []
+    check(False, {})
+    raw["pumpBannerState"] = [other]
+    check(False, {})
+    for incomplete in (
+        None,
+        {},
+        "TEMP_TARGET",
+        [None],
+        [{}],
+        [other, {"type": ""}],
+        [{"type": "UNRECOGNIZED"}],
+        [{"type": []}],
+    ):
+        raw["pumpBannerState"] = incomplete
+        check(None, {})
+    raw["pumpBannerState"] = [{"type": "TEMP_TARGET", "timeRemaining": 0}]
+    check(None, {})
+    raw["pumpBannerState"] = [{"type": "TEMP_TARGET"}]
+    check(True, {})
+    for invalid in (None, True, -1, "45", 2.5, {}, []):
+        raw["pumpBannerState"] = [{"type": "TEMP_TARGET", "timeRemaining": invalid}]
+        check(True, {})
+
+
+@pytest.mark.parametrize(
+    ("wall_time", "utc_now", "expected_minutes"),
+    [
+        ("2026-03-29T01:55", "2026-03-29T01:15", 40),  # Spring forward
+        ("2026-10-25T01:55", "2026-10-25T00:15", 40),  # Before the fall-back
+        ("2026-10-25T01:55", "2026-10-25T01:15", None),  # After the fall-back
+        ("2026-03-29T02:05", "2026-03-29T01:30", None),  # Nonexistent
+        ("2026-10-25T02:05", "2026-10-25T01:10", None),  # Ambiguous
+        ("2026-01-15T13:05", "2026-01-15T12:00", None),  # Future
+    ],
+)
+async def test_temp_target_wall_clock(
+    coordinator, monkeypatch, wall_time, utc_now, expected_minutes
+):
+    """Age the reported minutes in UTC even if the local clock changes."""
+    now = datetime.fromisoformat(utc_now).replace(tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    raw = {
+        "clientTimeZoneName": "W. Europe Standard Time",
+        "lastConduitDateTime": wall_time + ":00.000Z",
+        "pumpBannerState": [{"type": "TEMP_TARGET", "timeRemaining": 60}],
+    }
+    coordinator.data = parse_data(raw, resolve_timezone(raw))
+    target = (await setup_entities(coordinator))["carelink_test_temp_target"]
+    assert target.available
+    if expected_minutes is None:
+        assert target.is_on is None
+        assert target.extra_state_attributes == {}
+    else:
+        assert target.is_on is True
+        assert target.extra_state_attributes == {"time_remaining": expected_minutes}
