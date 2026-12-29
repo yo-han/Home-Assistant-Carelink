@@ -293,14 +293,27 @@ def get_active_notification(last_alarm: dict, notifications: dict) -> dict | Non
     )
 
 
-def _alarm_message(fault_id: int | str | None) -> str:
-    if fault_id is None:
-        return "UNKNOWN"
-    try:
-        return const.CARELINK_CODE_MAP.get(int(fault_id), "UNKNOWN")
-    except (ValueError, TypeError):
-        # Simplera sensors already supply a descriptive string.
-        return str(fault_id)
+# Only decimal digits identify legacy codes. Numeric-looking strings with
+# separators, a sign or an exponent are not descriptive Simplera messages.
+_NUMERIC_ALARM = re.compile(r"[\d.,_+eE-]+")
+
+
+def alarm_message(fault_id: object, *, unknown: str = "UNKNOWN") -> str:
+    """Resolve a CareLink faultId without truncating decimal codes to legacy ints."""
+    if type(fault_id) is int:
+        return const.CARELINK_CODE_MAP.get(fault_id, unknown)
+    # Even a float with no fractional part can represent a decimal Flex code.
+    if not isinstance(fault_id, str):
+        return unknown
+    text = fault_id.strip()
+    if text.isascii() and text.isdecimal():
+        try:
+            return const.CARELINK_CODE_MAP.get(int(text), unknown)
+        except ValueError:  # Python limits conversion of very long digit strings.
+            return unknown
+    if not text or _NUMERIC_ALARM.fullmatch(text):
+        return unknown
+    return text
 
 
 def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
@@ -316,11 +329,16 @@ def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
 
     local = convert_date_to_isodate(alarm["dateTime"])
     timestamp = local.replace(tzinfo=timezone)
+    fault_id = alarm.get("faultId")
     attributes = {
         **alarm,
         "dateTime": local,
-        "messageId": _alarm_message(alarm.get("faultId")),
+        "messageId": alarm_message(fault_id),
     }
+    if type(fault_id) not in (int, float, str) or (
+        isinstance(fault_id, float) and not math.isfinite(fault_id)
+    ):
+        attributes.pop("faultId", None)
     data[const.SENSOR_KEY_LAST_ALARM] = timestamp
     data[const.SENSOR_KEY_LAST_ALARM_ATTRS] = attributes
     history = raw.get("notificationHistory")
