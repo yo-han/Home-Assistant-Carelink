@@ -223,7 +223,7 @@ The integration retries failed records on the next poll if CareLink still suppli
 ## Supported devices
 
 - [Medtronic Guardian Connect CGM](https://hcp.medtronic-diabetes.com.au/guardian-connect) (*to be confirmed*)
-- [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) (*to be confirmed*)
+- [Medtronic MiniMed 770G pump](https://www.medtronicdiabetes.com/products/minimed-770g-insulin-pump-system) — [**Simulation only. No physical 770G test yet.**](#checking-minimed-770g-updates)
 - [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system) (unconfirmed pairings with [Simplera Sync](#minimed-780g-with-simplera-sync) and [Instinct](#minimed-780g-with-instinct-by-abbott))
 
 ### MiniMed 780G with Simplera Sync
@@ -272,15 +272,19 @@ For [#235](https://github.com/yo-han/Home-Assistant-Carelink/issues/235), report
 
 ### Checking MiniMed 770G updates
 
-**770G compatibility remains unconfirmed.** The [automated test](tests/test_770g.py) uses simulated CareLink replies for [six 770G model codes listed by Medtronic](https://www.medtronicdiabetes.com/res/img/pdfs/US-IPT-2200027-Zero-Basal-Unit-US-Patient-Letter.pdf#page=1). In Home Assistant, glucose, trend, pump suspension and pump battery follow those replies. Phone and transmitter battery levels stay `unknown`. A repeated measurement can become [delayed](#highlight-delayed-readings). Reconnecting with the same measurement leaves the delay active until a newer, fresh reading arrives.
+**We have not tested this integration with a physical MiniMed 770G.** Compatibility remains unconfirmed. The [Home Assistant tests](tests/test_770g.py) use simulated CareLink responses for [six 770G model codes](https://www.medtronicdiabetes.com/res/img/pdfs/US-IPT-2200027-Zero-Basal-Unit-US-Patient-Letter.pdf#page=1) and a 780G (MMT-1884) for comparison.
+
+Both the [770G](https://origin.medtronicdiabetes.com/minimed-770g-system-support/minimed-mobile-app-training) and [780G](https://www.minimed.com/en-us/support/product-support/780g/minimed-mobile-app) use MiniMed Mobile to sync with CareLink. In our European and US simulations, both models showed the latest valid glucose measurement, trend, pump suspension and pump battery percentage. Phone and transmitter battery levels stayed `unknown` on the 770G. The [780G battery checks](#battery-triggers) recognised both percentages in the simulated rechargeable transmitter setup.
+
+**If updates appear to stop**, compare **Last glucose update** with **Last connection update**. The phone can reconnect while glucose data is still [delayed](#highlight-delayed-readings). A late measurement can trigger **New reading**. Only a newer, fresh measurement also triggers **Readings resumed**.
 
 To check a linked 770G with CareLink Connect and Home Assistant, use the same person and glucose unit in both apps.
 
-1. Compare the latest glucose value and its measurement time with **Glucose** and **Last glucose update** in Home Assistant. **Last connection update** only shows when the phone reported data.
+1. Compare the latest individual glucose reading and its measurement time with **Glucose** and **Last glucose update** in Home Assistant. The [CareLink Connect home screen](https://www.minimed.com/en-us/support/product-support/780g/carelink-connect-app) shows when data was uploaded. If you can only see the upload time, mark the measurement time as **not checked**.
 2. Repeat for two more measurements after Home Assistant polls. Check that the measurement time advances in both apps, even when the value stays the same.
 3. For each field you can see in both apps, check whether glucose, trend, pump suspension and pump battery agree. Mark anything you cannot compare as **not checked**.
 
-In [#232](https://github.com/yo-han/Home-Assistant-Carelink/issues/232), report only whether the times advanced on both updates and whether each field agreed across all three comparisons. Keep readings, times, identifiers, screenshots, logs and login files private.
+In [#232](https://github.com/yo-han/Home-Assistant-Carelink/issues/232), report only whether measurement times advanced on both updates and whether each field matched, differed or could not be checked. Keep readings, times, identifiers, screenshots, logs and login files private.
 
 ### How Home Assistant identifies a pump
 
