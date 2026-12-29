@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
+import voluptuous as vol
 from homeassistant.components.automation.helpers import async_get_blueprints
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import callback
@@ -15,6 +17,7 @@ from homeassistant.helpers.selector import validate_selector
 from homeassistant.util.yaml import load_yaml_dict
 
 from custom_components.carelink.const import COORDINATOR, DOMAIN
+from custom_components.carelink.trigger import TRIGGER_SCHEMA
 
 from .blueprints import running_blueprint
 
@@ -376,6 +379,39 @@ def test_alert_trigger_description():
     )
     fields = load_yaml_dict(str(path))["_"]["fields"]
     assert "alerts" in fields["type"]["selector"]["select"]["options"]
-    for key in ("connection", "suspension", "notification"):
+    config = {"platform": DOMAIN, "type": "alerts", **SOURCES}
+    assert TRIGGER_SCHEMA(config)["type"] == "alerts"
+    for key in SOURCES:
         validate_selector(fields[key]["selector"])
-        assert fields[key]["visible"] == {"field": "type", "value": "alerts"}
+        # The shared description must never demand inputs from both blueprints.
+        assert not fields[key].get("required")
+        with pytest.raises(vol.Invalid):
+            TRIGGER_SCHEMA({k: v for k, v in config.items() if k != key})
+
+
+@pytest.mark.parametrize(
+    "history", [{"clearedNotifications": []}, {"clearedNotifications": None}, {}]
+)
+async def test_alarm_confirmed_after_incomplete_history(tmp_path, history):
+    async with alerts(tmp_path, snapshot(-10)) as (_, _, poll, calls):
+        await poll(snapshot(-8, "first", notificationHistory=history))
+        assert not calls
+        for minutes in (-7, -6):
+            await poll(
+                snapshot(
+                    -8,
+                    "first",
+                    lastConduitDateTime=snapshot(minutes)["lastConduitDateTime"],
+                )
+            )
+        assert [call["change"] for call in calls] == ["notification"]
+
+
+@pytest.mark.parametrize("minutes", [-9, 10])
+async def test_ignore_unreliable_status_before_new_poll(tmp_path, minutes):
+    async with alerts(tmp_path, snapshot(-5)) as (_, _, poll, calls):
+        await poll(snapshot(minutes, conduitInRange=False, pumpSuspended=True))
+        await poll(snapshot(-4))
+        assert not calls
+        await poll(snapshot(-3, conduitInRange=False, pumpSuspended=True))
+        assert sorted(call["change"] for call in calls) == ["lost", "suspended"]

@@ -29,7 +29,7 @@ from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, NOTIFICATION_SIGNAL, PUMP_SUSPENDED
+from .const import ALERT_SIGNAL, DOMAIN
 
 READINGS_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
     {
@@ -105,47 +105,30 @@ def _attach_alerts(
         fire(change, context)
 
     @callback
-    def changed(event: Event[EventStateChangedData]) -> None:
-        old, new = event.data["old_state"], event.data["new_state"]
-        if (
-            not old
-            or not new
-            or old.attributes.get(ATTR_RESTORED)
-            or new.attributes.get(ATTR_RESTORED)
-        ):
-            return
-        if (old.state, new.state) not in ((STATE_ON, STATE_OFF), (STATE_OFF, STATE_ON)):
-            return
-        entity = registry.async_get(new.entity_id)
-        if not entity:
-            return
-        if (
-            new.entity_id == connection
-            and entity.original_device_class == "connectivity"
-        ):
-            fire_if_same_device(
-                "restored" if new.state == STATE_ON else "lost", event.context
-            )
-        elif new.entity_id == suspension and entity.translation_key == PUMP_SUSPENDED:
-            fire_if_same_device(
-                "suspended" if new.state == STATE_ON else "resumed", event.context
-            )
+    def connection_changed(connected: bool) -> None:
+        fire_if_same_device("restored" if connected else "lost")
+
+    @callback
+    def suspension_changed(suspended: bool) -> None:
+        fire_if_same_device("suspended" if suspended else "resumed")
 
     @callback
     def notify() -> None:
         fire_if_same_device("notification")
 
-    unsubscribe_states = async_track_state_change_event(
-        hass, {connection, suspension}, changed
-    )
-    unsubscribe_notification = async_dispatcher_connect(
-        hass, NOTIFICATION_SIGNAL.format(notification), notify
-    )
+    subscriptions = [
+        async_dispatcher_connect(hass, ALERT_SIGNAL.format(kind, config[kind]), handler)
+        for kind, handler in (
+            ("connection", connection_changed),
+            ("suspension", suspension_changed),
+            ("notification", notify),
+        )
+    ]
 
     @callback
     def detach() -> None:
-        unsubscribe_states()
-        unsubscribe_notification()
+        for unsubscribe in subscriptions:
+            unsubscribe()
 
     return detach
 

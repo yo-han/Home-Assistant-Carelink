@@ -314,8 +314,11 @@ def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
     }
     data[const.SENSOR_KEY_LAST_ALARM] = timestamp
     data[const.SENSOR_KEY_LAST_ALARM_ATTRS] = attributes
-    active = _notification_active(attributes, raw["notificationHistory"])
-    data[const.NOTIFICATION_ACTIVE] = active
+    history = raw.get("notificationHistory")
+    active = _notification_active(attributes, history)
+    # An empty history hides the legacy entity but cannot prove a clear.
+    if isinstance(history, dict) and history.get("clearedNotifications"):
+        data[const.NOTIFICATION_ACTIVE] = active
     if active is not False:
         data[const.SENSOR_KEY_ACTIVE_NOTIFICATION] = timestamp
         data[const.SENSOR_KEY_ACTIVE_NOTIFICATION_ATTRS] = attributes

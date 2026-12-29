@@ -16,11 +16,11 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    ALERT_SIGNAL,
     COORDINATOR,
     DATA_STALE_AFTER,
     DOMAIN,
     NOTIFICATION_ACTIVE,
-    NOTIFICATION_SIGNAL,
     PERCENT,
     SENSOR_KEY_ACTIVE_NOTIFICATION,
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
@@ -87,7 +87,9 @@ class CarelinkNotificationEntity(CarelinkSensorEntity):
         super()._handle_coordinator_update()
         if self.available and self._new_notification():
             # Only the selected sensor's trigger listens. No alarm data is sent.
-            async_dispatcher_send(self.hass, NOTIFICATION_SIGNAL.format(self.entity_id))
+            async_dispatcher_send(
+                self.hass, ALERT_SIGNAL.format("notification", self.entity_id)
+            )
 
     def _new_notification(self) -> bool:
         data = self.coordinator.data
