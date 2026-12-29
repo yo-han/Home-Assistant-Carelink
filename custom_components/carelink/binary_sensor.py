@@ -90,17 +90,22 @@ class CarelinkStatusEntity(CarelinkBooleanEntity):
             )
 
     def _observe(self) -> bool:
-        if not self.available or self.is_on is None:
+        if not self.available:
             self._previous = None
             return False
+        # Unknown always breaks a sequence, even on an out-of-order report.
+        current = self.is_on
+        if current is None:
+            self._previous = None
         update = self.coordinator.data[SENSOR_KEY_UPDATE_TIMESTAMP]
         if update > dt_util.utcnow() or (
             self._latest is not None and update < self._latest
         ):
             return False
+        # A fresh report advances the clock even when its flag is missing.
         self._latest = update
-        previous, self._previous = self._previous, self.is_on
-        return previous is not None and previous != self._previous
+        previous, self._previous = self._previous, current
+        return previous is not None and previous != current
 
 
 class CarelinkTempTargetEntity(CarelinkBooleanEntity):

@@ -415,3 +415,28 @@ async def test_ignore_unreliable_status_before_new_poll(tmp_path, minutes):
         assert not calls
         await poll(snapshot(-3, conduitInRange=False, pumpSuspended=True))
         assert sorted(call["change"] for call in calls) == ["lost", "suspended"]
+
+
+@pytest.mark.parametrize("old_baseline", [True, False])
+async def test_missing_status_advances_the_report_time(tmp_path, old_baseline):
+    """Stale responses cannot establish a baseline after missing flags."""
+    async with alerts(tmp_path, snapshot(-10)) as (_, _, poll, calls):
+        missing = snapshot(-5)
+        del missing["conduitInRange"], missing["pumpSuspended"]
+        await poll(missing)
+        if old_baseline:
+            await poll(snapshot(-9))
+        await poll(snapshot(-8, conduitInRange=False, pumpSuspended=True))
+        await poll(snapshot(-4))
+        assert not calls
+        await poll(snapshot(-3, conduitInRange=False, pumpSuspended=True))
+        assert sorted(call["change"] for call in calls) == ["lost", "suspended"]
+
+
+async def test_unknown_still_breaks_a_sequence_on_an_old_report(tmp_path):
+    async with alerts(tmp_path, snapshot(-5)) as (_, _, poll, calls):
+        await poll(snapshot(-7, conduitInRange=None, pumpSuspended=None))
+        await poll(snapshot(-4, conduitInRange=False, pumpSuspended=True))
+        assert not calls
+        await poll(snapshot(-3))
+        assert sorted(call["change"] for call in calls) == ["restored", "resumed"]
