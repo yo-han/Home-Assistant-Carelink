@@ -886,3 +886,70 @@ class TestNightscoutDeduplication:
         # Second load should be a no-op (guard by _dedup_loaded)
         await uploader._load_dedup_state()
         assert "new_fp" in uploader._seen_fingerprints
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize(
+    "target,allowed",
+    [
+        ("/local", True),
+        ("https://nightscout.example.com:443/local", True),
+        ("https://nightscout.example.com:9999/other", False),
+        ("https://other.invalid/other", False),
+        ("http://nightscout.example.com/other", False),
+    ],
+)
+async def test_redirect_keeps_credential_and_body_on_origin(
+    mock_nightscout_uploader, method, status, target, allowed
+):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(status, headers={"location": target})
+        return httpx.Response(200)
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        if method == "GET":
+            assert await uploader.reachServer() is allowed
+        else:
+            assert (
+                await uploader._NightscoutUploader__set_data(
+                    "https://nightscout.example.com", [{"sgv": 123}], "entries"
+                )
+                is allowed
+            )
+    assert len(requests) == (2 if allowed else 1)
+    for request in requests:
+        assert request.url.host == "nightscout.example.com"
+        assert request.headers["API-SECRET"] == requests[0].headers["API-SECRET"]
+        assert request.method == method
+        assert request.content == (b'{"sgv": 123}' if method == "POST" else b"")
+
+
+@pytest.mark.parametrize(
+    "redirect", ["/loop", "//elsewhere.invalid/data", "https://[bad"]
+)
+async def test_redirect_validation_checks_every_hop(mock_nightscout_uploader, redirect):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            307, headers={"location": "/local" if len(requests) == 1 else redirect}
+        )
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(respond), max_redirects=2
+    ) as http:
+        uploader._async_client = http
+        assert not await uploader._NightscoutUploader__set_data(
+            "https://nightscout.example.com", [{"sgv": 123}], "entries"
+        )
+    assert all(r.url.host == "nightscout.example.com" for r in requests)
+    assert len(requests) == (3 if redirect == "/loop" else 2)

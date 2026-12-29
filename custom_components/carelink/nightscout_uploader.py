@@ -161,30 +161,47 @@ class NightscoutUploader:
             if datetime.fromisoformat(ts) > cutoff
         }
 
+    async def _request(self, method, url, headers, *, params=None, data=None):
+        """Keep credentials and readings on the configured origin across redirects."""
+        client = await self.async_client()
+        origin = httpx.URL(url)
+        target = origin
+        for _ in range(client.max_redirects + 1):
+            options = {
+                "headers": headers,
+                "params": params,
+                "follow_redirects": False,
+                "timeout": 30,
+            }
+            if method == "POST":
+                response = await client.post(target, content=data, **options)
+            else:
+                response = await client.get(target, **options)
+            if (
+                response.status_code not in (301, 302, 303, 307, 308)
+                or not response.next_request
+            ):
+                return response
+            target = response.next_request.url
+            if (target.scheme, target.raw_host, target.port) != (
+                origin.scheme,
+                origin.raw_host,
+                origin.port,
+            ) or target.userinfo:
+                return response
+            # Reuse the original method and body, but the redirect's own query.
+            params = None
+        raise httpx.TooManyRedirects(
+            "Too many Nightscout redirects", request=response.request
+        )
+
     async def fetch_async(self, url, headers, params=None):
         """Perform an async get request."""
-        client = await self.async_client()
-        response = await client.get(
-            url,
-            headers=headers,
-            params=params,
-            follow_redirects=True,
-            timeout=30,
-        )
-        return response
+        return await self._request("GET", url, headers, params=params)
 
     async def post_async(self, url, headers, data=None, params=None):
         """Perform an async post request."""
-        client = await self.async_client()
-        response = await client.post(
-            url,
-            headers=headers,
-            params=params,
-            content=data,
-            follow_redirects=True,
-            timeout=30,
-        )
-        return response
+        return await self._request("POST", url, headers, params=params, data=data)
 
     @staticmethod
     def _values_by_timestamp(markers, field):

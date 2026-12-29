@@ -115,7 +115,9 @@ The shared file `/config/carelink_logindata.json` takes precedence over manually
 
 The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
 
-Enter your Nightscout URL and API secret. The uploader computes the SHA-512 hash for the `API-SECRET` header. You can keep your existing URL and secret.
+Enter your Nightscout URL and API secret. The uploader computes the SHA-512 hash for the `API-SECRET` header.
+
+**Before upgrading**, check your configured URL. If it redirects to another host, scheme or port, set the final Nightscout URL directly in **Settings → Devices & services → Carelink → Reconfigure**. Include the correct scheme and port. Uploads stop at redirects to a different destination. Redirects within the same scheme, host and port continue to work. A direct URL needs no change.
 
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.
 Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `iob` plugin shows the active insulin reported by the pump. Enable both plugins in Nightscout and set `DEVICESTATUS_ADVANCED=true` to see both values.
