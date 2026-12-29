@@ -1,59 +1,109 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "L'appareil est déjà configuré",
-            "reconfigure_successful": "L'intégration a été reconfigurée avec succès."
-        },
-        "error": {
-            "cannot_connect": "Échec de la connexion",
-            "invalid_auth": "Nom d'utilisateur et/ou mot de passe invalide(s)",
-            "unknown": "Problème inattendu"
-        },
-        "step": {
-            "user": {
-                "title": "Configurez votre compte Carelink",
-                "description": "Exécutez le script externe pour obtenir les informations de session. Ceux-ci peuvent être copiés sous forme de fichier dans le répertoire d'intégration Carelink, ou les valeurs des paramètres peuvent être saisies dans ce masque. Si vous vous connectez avec un compte Carelink Care Partner, veuillez fournir l'identifiant du patient. Il doit s'agir du nom d'utilisateur principal du compte Carelink. L'intervalle d'analyse détermine le nombre de secondes avant que les données ne soient à nouveau collectées.",
-                "data": {
-                    "scan_interval": "Intervalle d'analyse en secondes (30-300)",
-                    "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
-                    "cl_token": "Access Token (facultatif)",
-                    "cl_refresh_token": "Refresh Token (facultatif)",
-                    "cl_client_id": "Client ID (facultatif)",
-                    "cl_client_secret": "Client Secret (facultatif)",
-                    "cl_mag_identifier": "Mag Identifier (facultatif)",
-                    "patientId": "ID patient (facultatif)",
-                    "nightscout_url": "Nightscout URL (facultatif)",
-                    "nightscout_api": "Nightscout API Secret (facultatif)"
-                }
-            },
-		    "reconfigure": {
-				"title": "Reconfigurer Carelink",
-				"description": "Modifiez la fréquence de vérification, le délai de détection des mesures en retard ou la connexion à Nightscout.",
-				"data": {
-                    "scan_interval": "Intervalle d'analyse en secondes (30-300)",
-                    "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
-                    "nightscout_url": "Nightscout URL (facultatif)",
-                    "nightscout_api": "Nightscout API Secret (facultatif)"
-                }
-		    }
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connexion à CareLink",
+        "description": "Choisissez comment fournir les données de connexion générées pour ce compte.",
+        "menu_options": {
+          "shared": "Utiliser le fichier du Token Generator",
+          "upload": "Importer logindata.json",
+          "manual": "Saisir les données de connexion"
         }
+      },
+      "shared": {
+        "title": "Utiliser le fichier du Token Generator",
+        "description": "Continuez dès que le Token Generator a enregistré /config/carelink_logindata.json. Vous pourrez relancer la vérification après avoir remplacé le fichier.",
+        "data": {
+          "patientId": "Nom d’utilisateur CareLink du patient",
+          "use_legacy_file": "Utiliser l’ancien fichier custom_components/carelink/logindata.json"
+        },
+        "data_description": {
+          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
+        }
+      },
+      "upload": {
+        "title": "Importer logindata.json",
+        "description": "Choisissez logindata.json sur votre appareil. Home Assistant supprime la copie temporaire après lecture.",
+        "data": {
+          "file": "logindata.json",
+          "patientId": "Nom d’utilisateur CareLink du patient"
+        },
+        "data_description": {
+          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
+        }
+      },
+      "manual": {
+        "title": "Saisir les données de connexion",
+        "description": "Copiez les valeurs correspondantes de logindata.json. Saisissez client_secret et mag-identifier uniquement si ces champs figurent dans le fichier.",
+        "data": {
+          "cl_token": "access_token",
+          "cl_refresh_token": "refresh_token",
+          "cl_client_id": "client_id",
+          "cl_client_secret": "client_secret",
+          "cl_mag_identifier": "mag-identifier",
+          "patientId": "Nom d’utilisateur CareLink du patient"
+        },
+        "data_description": {
+          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
+        }
+      },
+      "settings": {
+        "title": "Fréquence de mise à jour et envois",
+        "description": "Choisissez la fréquence de consultation de CareLink. Activez Nightscout pour transmettre les mesures et traitements à votre serveur.",
+        "data": {
+          "scan_interval": "Intervalle d'analyse en secondes (30-300)",
+          "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
+          "enable_nightscout": "Envoyer à Nightscout"
+        }
+      },
+      "reconfigure": {
+        "title": "Modifier les paramètres de CareLink",
+        "description": "Modifiez la fréquence de mise à jour ou le délai. Désactivez Nightscout pour supprimer les données de connexion enregistrées.",
+        "data": {
+          "scan_interval": "Intervalle d'analyse en secondes (30-300)",
+          "reading_delay_minutes": "Signaler un retard après (minutes, 1–1440)",
+          "enable_nightscout": "Envoyer à Nightscout"
+        }
+      },
+      "nightscout": {
+        "title": "Nightscout",
+        "description": "Saisissez l’URL du serveur et le secret de l’API. Pour conserver une connexion existante, laissez les deux champs vides.",
+        "data": {
+          "nightscout_url": "URL de Nightscout",
+          "nightscout_api": "Secret de l’API"
+        }
+      }
     },
-    "entity": {
-        "binary_sensor": {
-            "pump_suspended": {
-                "name": "Pompe suspendue"
-            },
-            "reading_delayed": {
-                "name": "Mesure en retard"
-            },
-            "temp_target": {
-                "name": "Objectif temporaire actif",
-                "state_attributes": {
-                    "time_remaining": {
-                        "name": "Temps restant (minutes)"
-                    }
-                }
-            }
-        }
+    "error": {
+      "missing_file": "Lancez le Token Generator ou vérifiez /config/carelink_logindata.json, puis réessayez.",
+      "invalid_file": "Choisissez un fichier JSON de connexion valide (64 Kio maximum). Générez-en un nouveau si nécessaire.",
+      "invalid_auth": "CareLink n’a pas pu vérifier ces données. Vérifiez les valeurs ou générez de nouvelles données de connexion.",
+      "cannot_connect": "CareLink est inaccessible. Vérifiez votre connexion, puis réessayez.",
+      "invalid_nightscout": "Saisissez une URL HTTP ou HTTPS valide et le secret de l’API. Retirez les identifiants, paramètres de requête et fragments de l’URL.",
+      "nightscout_unreachable": "Connexion à Nightscout impossible. Vérifiez l’URL du serveur, le secret de l’API et le réseau, puis réessayez.",
+      "unknown": "La configuration a échoué. Réessayez ou consultez les journaux de Home Assistant."
+    },
+    "abort": {
+      "already_configured": "L'appareil est déjà configuré",
+      "reconfigure_successful": "L'intégration a été reconfigurée avec succès."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pompe suspendue"
+      },
+      "reading_delayed": {
+        "name": "Mesure en retard"
+      },
+      "temp_target": {
+        "name": "Objectif temporaire actif",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Temps restant (minutes)"
+          }
+        }
+      }
+    }
+  }
 }

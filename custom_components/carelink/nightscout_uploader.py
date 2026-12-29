@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import aiofiles
 import httpx
 
-from .api import UTC, redacted_exception
+from .api import UTC, redacted_exception, same_origin_request
 from .const import (
     CARELINK_CODE_MAP,
 )
@@ -161,44 +161,17 @@ class NightscoutUploader:
             if datetime.fromisoformat(ts) > cutoff
         }
 
-    async def _request(self, method, url, headers, *, params=None, **body):
-        """Check each destination before following HTTPX's prepared redirect."""
-        client = await self.async_client()
-        origin = httpx.URL(url)
-        send = client.get if method == "GET" else client.post
-        response = await send(
-            origin,
-            headers=headers,
-            params=params,
-            **body,
-            follow_redirects=False,
-            timeout=30,
-        )
-        for _ in range(client.max_redirects):
-            if (
-                response.status_code not in (301, 302, 303, 307, 308)
-                or not response.next_request
-            ):
-                return response
-            target = response.next_request.url
-            if (target.scheme, target.raw_host, target.port) != (
-                origin.scheme,
-                origin.raw_host,
-                origin.port,
-            ) or (target.userinfo and target.userinfo != origin.userinfo):
-                return response
-            response = await client.send(response.next_request, follow_redirects=False)
-        if response.next_request:
-            raise httpx.TooManyRedirects("Too many redirects", request=response.request)
-        return response
-
     async def fetch_async(self, url, headers, params=None):
         """Perform an async get request."""
-        return await self._request("GET", url, headers, params=params)
+        return await same_origin_request(
+            await self.async_client(), "GET", url, headers, params
+        )
 
     async def post_async(self, url, headers, data=None, params=None):
         """Perform an async post request."""
-        return await self._request("POST", url, headers, params=params, content=data)
+        return await same_origin_request(
+            await self.async_client(), "POST", url, headers, params, content=data
+        )
 
     @staticmethod
     def _values_by_timestamp(markers, field):

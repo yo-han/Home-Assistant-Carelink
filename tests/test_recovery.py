@@ -681,3 +681,175 @@ async def test_rejected_token_cannot_fall_back(coordinator, service, token_clock
     await coordinator.async_refresh()
     assert not coordinator.last_update_success
     assert [path for path, _ in requests] == ["/token"]
+
+
+@pytest.mark.parametrize("source", ["upload", "manual", "shared"])
+async def test_setup_validates_only_chosen_login_and_keeps_rotation_private(
+    source, service, mock_token_data, tmp_path, monkeypatch
+):
+    from homeassistant.components.file_upload import FileUploadData
+
+    client, responses, requests = service
+    monkeypatch.setattr(
+        type(client), "async_client", AsyncMock(return_value=client._async_client)
+    )
+    flow = config_flow.ConfigFlow()
+    flow.hass = HomeAssistant(str(tmp_path))
+    expired = token_with_payload(
+        exp=1000, token_details={"country": "NL", "preferred_username": "testuser"}
+    )
+    data = {
+        **mock_token_data,
+        "access_token": expired,
+        "refresh_token": "submitted",
+        "extra": "discard",
+    }
+    shared = tmp_path / "carelink_logindata.json"
+    shared.write_text(json.dumps(data if source == "shared" else mock_token_data))
+    original = shared.read_bytes()
+    active = tmp_path / "carelink_logindata_existing.json"
+    active.write_text("untouched")
+    if source == "upload":
+        upload_id = "1234567890abcdef1234567890abcdef"
+        files = FileUploadData(tmp_path, {upload_id: "logindata.json"})
+        flow.hass.data["file_upload"] = files
+        path = files.file_path(upload_id)
+        path.parent.mkdir()
+        path.write_text(json.dumps(data))
+        form = await flow.async_step_upload({"file": upload_id})
+        assert not path.parent.exists()
+    elif source == "manual":
+        form = await flow.async_step_manual(
+            {
+                "cl_token": expired,
+                "cl_refresh_token": "submitted",
+                "cl_client_id": data["client_id"],
+                "cl_client_secret": data["client_secret"],
+                "cl_mag_identifier": data["mag-identifier"],
+            }
+        )
+    else:
+        form = await flow.async_step_shared({})
+    assert form["step_id"] == "settings"
+    assert [path for path, _ in requests] == [
+        "discovery",
+        "/sso",
+        "/token",
+        "/users/me",
+        "/links/patients",
+    ]
+    assert (
+        requests[2][1].content
+        == b"refresh_token=submitted&client_id=mock_client_id&grant_type=refresh_token&client_secret=mock_client_secret"
+    )
+    result = await flow.async_step_settings({"scan_interval": 60})
+    assert result["data"]["login_data"] == responses["/token"]
+    assert shared.read_bytes() == original
+    assert active.read_text() == "untouched"
+
+
+@pytest.mark.parametrize("source", ["manual", "upload", "shared", None])
+@pytest.mark.parametrize("running", [True, False])
+async def test_unrelated_shared_seed_never_replaces_selected_account(
+    source, running, service, mock_token_data, tmp_path
+):
+    old_client, _, requests = service
+    config = {"login_source": source} if source else {}
+    client = create_client(config, str(tmp_path), "sample")
+    client._async_client = old_client._async_client
+    saved = tmp_path / "carelink_logindata_sample.json"
+    saved.write_text(json.dumps(mock_token_data))
+    if running:
+        assert await client.login()
+    other = token_with_payload(
+        exp=9999999999, token_details={"country": "NL", "preferred_username": "another"}
+    )
+    (tmp_path / "carelink_logindata.json").write_text(
+        json.dumps({**mock_token_data, "access_token": other})
+    )
+    os.utime(saved, (1000, 1000))
+    assert await client.login()
+    assert json.loads(saved.read_text()) == mock_token_data
+    assert all(
+        other not in request.headers.get("authorization", "") for _, request in requests
+    )
+
+
+async def test_legacy_manual_config_without_private_file_ignores_an_unrelated_account(
+    service, mock_token_data, tmp_path
+):
+    old_client, _, requests = service
+    other = token_with_payload(
+        exp=9999999999, token_details={"country": "NL", "preferred_username": "another"}
+    )
+    shared = tmp_path / "carelink_logindata.json"
+    shared.write_text(json.dumps({**mock_token_data, "access_token": other}))
+    client = create_client(
+        {
+            "cl_token": mock_token_data["access_token"],
+            "cl_client_id": "saved",
+            "cl_refresh_token": "saved",
+        },
+        str(tmp_path),
+        "sample",
+    )
+    client._async_client = old_client._async_client
+    assert await client.login()
+    assert (
+        json.loads((tmp_path / "carelink_logindata_sample.json").read_text())[
+            "client_id"
+        ]
+        == "saved"
+    )
+    assert all(
+        other not in request.headers.get("authorization", "") for _, request in requests
+    )
+
+
+@pytest.mark.parametrize(
+    "source,accepted",
+    [("shared", True), (None, True), ("manual", False), ("upload", False)],
+)
+async def test_same_account_shared_renewal_respects_source_and_requires_login(
+    source, accepted, service, mock_token_data, tmp_path
+):
+    """Apply a newer file only after validation on entries following that file."""
+    original, responses, requests = service
+    saved = tmp_path / "carelink_logindata_sample.json"
+    shared = tmp_path / "carelink_logindata.json"
+    saved.write_text(json.dumps(mock_token_data))
+    client = create_client({"login_source": source}, str(tmp_path), "sample")
+    client._async_client = original._async_client
+    assert await client.login()
+    requests.clear()
+    fresh = {**mock_token_data, "refresh_token": "rotated"}
+    shared.write_text(json.dumps({**fresh, "extra": "discard"}))
+    os.utime(saved, (1000, 1000))
+    responses["/users/me"] = 503
+    if accepted:
+        with pytest.raises(api.CarelinkUnavailable):
+            await client.login()
+    else:
+        assert await client.login()
+        assert requests == []
+    assert json.loads(saved.read_text()) == mock_token_data
+    responses["/users/me"] = {"role": "CARE_PARTNER_OUS"}
+    assert await client.login()
+    assert json.loads(saved.read_text()) == (fresh if accepted else mock_token_data)
+    assert json.loads(shared.read_text()) == {**fresh, "extra": "discard"}
+
+
+async def test_legacy_config_uses_existing_private_file_before_obsolete_fields(
+    service, mock_token_data, tmp_path
+):
+    original, _, _ = service
+    saved = tmp_path / "carelink_logindata_sample.json"
+    saved.write_text(json.dumps(mock_token_data))
+    client = create_client(
+        {"cl_token": " ", "cl_client_id": "obsolete", "cl_refresh_token": "unused"},
+        str(tmp_path),
+        "sample",
+    )
+    client._async_client = original._async_client
+    assert await client.login()
+    assert json.loads(saved.read_text()) == mock_token_data

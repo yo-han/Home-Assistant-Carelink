@@ -49,7 +49,7 @@ Open `http://localhost:6080/vnc.html?autoconnect=true` and enter credentials man
 3. **Wait a few seconds** for credentials to be auto-filled (if configured)
 4. **Solve the CAPTCHA** and complete the login
 5. **Download your tokens**: `http://localhost:8000/logindata.json` (or find in `./output/`)
-6. **Copy to Home Assistant**: Place the file at `/config/carelink_logindata.json` (shared seed)
+6. In Home Assistant, add **Carelink**, choose **Upload logindata.json** and select the file. Alternatively, copy it to `/config/carelink_logindata.json` and choose **Use the Token Generator file**.
 
 ## Region Selection
 

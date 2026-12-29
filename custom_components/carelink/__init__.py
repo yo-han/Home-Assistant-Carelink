@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import shutil
 from asyncio import CancelledError
 from collections.abc import Mapping
 from datetime import timedelta
@@ -13,15 +12,15 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
     AUTH_FILE_PREFIX,
-    LEGACY_AUTH_FILE,
-    SHARED_AUTH_FILE,
     CarelinkClient,
     CarelinkUnavailable,
     redacted_exception,
+    save_login_data,
 )
 from .const import CLIENT, COORDINATOR, DOMAIN, SCAN_INTERVAL, UPLOADER
 from .nightscout_uploader import NightscoutUploader
@@ -32,31 +31,11 @@ PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 _LOGGER = logging.getLogger(__name__)
 
 
-def _migrate_legacy_logindata(config_path: str, entry_id: str) -> None:
-    """Seed a new entry from the shared file, then the legacy file. Keep both sources."""
-    directory = Path(config_path)
-    target = directory / f"{AUTH_FILE_PREFIX}_{entry_id}.json"
-    if target.exists():
-        return
-
-    for filename in (SHARED_AUTH_FILE, LEGACY_AUTH_FILE):
-        source = directory / filename
-        if not source.exists():
-            continue
-        try:
-            shutil.copy(source, target)
-            return
-        except OSError as error:
-            _LOGGER.warning(
-                "Failed to copy CareLink login data", exc_info=redacted_exception(error)
-            )
-
-
 def create_client(
     config: Mapping[str, Any], config_path: str, entry_id: str | None = None
 ) -> CarelinkClient:
     """Use the same credentials and patient selection during validation and setup."""
-    return CarelinkClient(
+    client = CarelinkClient(
         config.get("cl_refresh_token"),
         config.get("cl_token"),
         config.get("cl_client_id"),
@@ -66,6 +45,10 @@ def create_client(
         config_path=config_path,
         entry_id=entry_id,
     )
+    client.login_source = config.get("login_source")
+    if "login_data" in config:
+        client.use_login_data(config["login_data"])
+    return client
 
 
 async def close_client(client: CarelinkClient | NightscoutUploader, name: str) -> None:
@@ -79,9 +62,17 @@ async def close_client(client: CarelinkClient | NightscoutUploader, name: str) -
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up CareLink from a config entry."""
     config_path = hass.config.path()
-    await hass.async_add_executor_job(
-        _migrate_legacy_logindata, config_path, entry.entry_id
-    )
+    if "login_data" in entry.data:
+        # Only a successfully completed setup has an entry ID. Hand the candidate
+        # to the same private file used by token refresh, then drop the extra copy.
+        data = dict(entry.data)
+        credentials = data.pop("login_data")
+        target = Path(config_path) / f"{AUTH_FILE_PREFIX}_{entry.entry_id}.json"
+        try:
+            await hass.async_add_executor_job(save_login_data, target, credentials)
+        except OSError:
+            raise ConfigEntryNotReady("Could not save CareLink login data") from None
+        hass.config_entries.async_update_entry(entry, data=data)
 
     config = entry.data
     entry_data: dict[str, Any] = {
@@ -107,6 +98,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry_data[COORDINATOR] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove only this entry's private files, never user-supplied sources."""
+
+    def remove_files() -> None:
+        for name in (
+            f"{AUTH_FILE_PREFIX}_{entry.entry_id}.json",
+            f"carelink_ns_dedup_{entry.entry_id}.json",
+            f"carelink_ns_dedup_{entry.entry_id}.json.tmp",
+        ):
+            Path(hass.config.path(name)).unlink(missing_ok=True)
+
+    await hass.async_add_executor_job(remove_files)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
