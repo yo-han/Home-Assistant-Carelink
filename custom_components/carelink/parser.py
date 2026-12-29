@@ -126,16 +126,17 @@ def convert_date_to_isodate(date: str) -> datetime:
     return datetime.fromisoformat(date_iso).replace(tzinfo=None)
 
 
+def has_valid_sensor_state(reading: dict) -> bool:
+    """Only the measurement's own status confirms a sensor glucose reading."""
+    return "sensorState" in reading and reading["sensorState"] == "NO_ERROR_MESSAGE"
+
+
 def latest_readings(sgs: list) -> list[dict]:
     """Select the two most recent valid readings, newest first."""
     try:
         return nlargest(
             2,
-            (
-                sg
-                for sg in sgs
-                if "sensorState" in sg and sg["sensorState"] == "NO_ERROR_MESSAGE"
-            ),
+            (sg for sg in sgs if has_valid_sensor_state(sg)),
             key=lambda sg: convert_date_to_isodate(sg["timestamp"]),
         )
     except Exception as error:

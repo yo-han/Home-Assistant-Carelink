@@ -210,6 +210,54 @@ class TestNightscoutDataTransformation:
     """Tests for data transformation methods."""
 
     @pytest.mark.parametrize(
+        "state",
+        [
+            {},
+            {"sensorState": None},
+            {"sensorState": "UNKNOWN"},
+            {"sensorState": "WARM_UP"},
+        ],
+    )
+    async def test_glucose_uses_its_own_state(
+        self, mock_nightscout_uploader, mock_recent_data, posted_entries, state
+    ):
+        """A different record's status cannot make a measurement eligible."""
+        mock_recent_data.update(systemStatusMessage="OK", pumpSuspended=False)
+        newest, older = mock_recent_data["sgs"]
+        newest.pop("sensorState")
+        newest.update(state, previous={"sensorState": "NO_ERROR_MESSAGE"})
+        older["previous"] = {"sensorState": "UNKNOWN"}
+        mock_recent_data["sgs"].append(None)
+        readings = deepcopy(mock_recent_data["sgs"])
+        result = await mock_nightscout_uploader.send_recent_data(mock_recent_data, UTC)
+        assert result == "success"
+        assert [
+            (url, body) for url, body in posted_entries if url.endswith("/entries")
+        ] == [
+            (
+                "https://nightscout.example.com/api/v1/entries",
+                {
+                    "device": "Home Assistant Carelink",
+                    "type": "sgv",
+                    "sgv": 118.0,
+                    "direction": "Flat",
+                    "delta": "null",
+                    "date": 1705319700000,
+                    "dateString": "2024-01-15T11:55:00+00:00",
+                    "noise": 1,
+                },
+            )
+        ]
+        assert mock_recent_data["sgs"] == readings
+
+        posted_entries.clear()
+        newest["sensorState"] = "NO_ERROR_MESSAGE"
+        result = await mock_nightscout_uploader.send_recent_data(mock_recent_data, UTC)
+        assert result == "success"
+        accepted = [body for url, body in posted_entries if url.endswith("/entries")]
+        assert [row["sgv"] for row in accepted] == [newest["sg"]]
+
+    @pytest.mark.parametrize(
         "banners", [[], [{"type": "TEMP_TARGET", "timeRemaining": 45}]]
     )
     async def test_send_recent_data_payloads_and_replay(

@@ -13,7 +13,7 @@ import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
 from .const import CARELINK_CODE_MAP, NightscoutStatus
-from .parser import battery_percent
+from .parser import battery_percent, has_valid_sensor_state
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -554,10 +554,9 @@ class NightscoutUploader:
         return direction
 
     def _sg_entries(self, raw, tz, last_sg_trend=None):
-        sgs = self._matching(raw, "sensorState", "NO_ERROR_MESSAGE")
         result = []
         ordered_sgs = sorted(
-            sgs,
+            (sg for sg in raw if isinstance(sg, dict) and has_valid_sensor_state(sg)),
             key=lambda sg: self.__getTimestampFromIso(sg["timestamp"]),
         )
         latest_index = next(
