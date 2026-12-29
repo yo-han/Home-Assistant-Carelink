@@ -233,6 +233,21 @@ async def test_switch_and_reload(pump, monkeypatch):
         assert pump.state("last_sg_mgdl").state == "100"
         assert pump.state("conduit_battery_status").state == "unknown"
         assert pump.state("sensor_battery_level").state == "unknown"
+        features = pump.state("medical_device_model_number").attributes[
+            "feature_support"
+        ]
+        assert features["conduit_battery_status"] == "undetermined"
+        assert features["sensor_battery_level"] == "unsupported"
+        assert (
+            features["pump_battery_level"] == features["pump_suspended"] == "supported"
+        )
+        other = links.sample(hass, entry, "2", "medical_device_model_number")
+        flags = hass.states.get(other.entity_id).attributes["feature_support"]
+        assert (
+            flags["conduit_battery_status"]
+            == flags["sensor_battery_level"]
+            == "supported"
+        )
 
     check_devices()
     pump.sent.clear()

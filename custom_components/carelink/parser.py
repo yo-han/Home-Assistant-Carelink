@@ -15,6 +15,7 @@ from homeassistant.util.dt import DEFAULT_TIME_ZONE
 
 from . import const
 from .api import redacted_exception
+from .capabilities import sensor_type
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -207,8 +208,7 @@ def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | Non
     levels[const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL] = percentage(
         raw.get("conduitBatteryLevel")
     )
-    cgm = raw.get("cgmInfo")
-    if isinstance(cgm, dict) and cgm.get("sensorType") == "DURABLE":
+    if sensor_type(raw) == "DURABLE":
         levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = percentage(
             raw.get("gstBatteryLevel")
         )

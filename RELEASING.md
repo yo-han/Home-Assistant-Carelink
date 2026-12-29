@@ -38,6 +38,12 @@ Include this upgrade notice alongside the other Nightscout changes.
 >
 > **Nightscout** keeps existing notes. CareLink reuses recent upload fingerprints without extending their 25-hour lifetime. If two codes shared a timestamp and an old label, the original alarm may be ambiguous. When both are present, the unchanged label takes priority. Distinct codes can produce separate `Unknown` notes at the same time.
 
+## Release notes for the first version that includes #238
+
+> **Review status and battery automations.** The **Model number** sensor now exposes `feature_support` for each linked person. Use **From** or **To** on state triggers to ignore attribute-only changes. No entity migration is needed. The CareLink blueprint starts a fresh status sequence after a device change and skips connection and suspension transitions while identification conflicts. It ignores alarms older than the previous device's last accepted report.
+>
+> A standalone Guardian now shows `unknown` for pump battery, pump range, pump communication, suspension and temporary target. With conflicting model information a valid explicit pump percentage still counts. Future and out-of-order reports give `unknown` for live battery, connection, suspension and target readings. A threshold alert can miss the first low reading after a gap. Nightscout uploads stay unchanged. Both Flex combinations still need field confirmation.
+
 ## Release steps
 
 1. Set the integration version in `custom_components/carelink/manifest.json` to the exact proposed tag in a reviewed PR. Use the full version, for example `2027.1.0-rc1` for a test release and `2027.1.0` for the stable release. Do not reuse the candidate commit for a different version.

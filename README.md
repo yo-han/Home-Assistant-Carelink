@@ -293,11 +293,38 @@ The device page, **Model number** sensor and [battery triggers](#battery-trigger
 | Different codes, no code, or a malformed field (including an explicit `null`) | The device has no model, **Model number** shows `unknown`, and phone and transmitter battery triggers are inactive. |
 | A valid but unrecognised code | The reported code is visible. Model-specific battery triggers stay inactive. |
 
-Valid glucose and pump battery readings remain available in all four cases. Check automations that use **Model number** or the two optional battery triggers after upgrading.
+Valid glucose remains available in all four cases. Pump percentages stay visible unless CareLink clearly identifies a [standalone sensor](#feature-support-per-person). Check automations that use **Model number** or the two optional battery triggers after upgrading.
 
 The [battery evidence below](#battery-triggers) includes public reports for Guardian 4 and a mapping of 12 MiniMed 780G codes. [Automated tests](tests/test_entities.py) cover all 12 with synthetic data, including the rechargeable transmitter format (`DURABLE`). Physical testing of every combination is still outstanding. See the [MiniMed Flex test results and limitations](#switching-from-a-780g-to-a-minimed-flex).
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
+
+### Feature support per person
+
+Open **Developer tools → States** and find the **Model number** sensor for the person you want to check. Its `feature_support` attribute lists each feature separately, even when the model is unknown. A feature can be `supported` while its current value is `unknown`. Use the reading itself to decide whether you have a current value.
+
+| Feature key | Evidence for `supported` |
+| --- | --- |
+| `pump_battery_level` | An explicit [pump percentage](#battery-triggers), including zero. |
+| `conduit_battery_status` | The current report identifies an NGP pump with a known 780G code. |
+| `sensor_battery_level` | The same 780G evidence plus a `DURABLE` transmitter. |
+| `binary_sensor_conduit_in_range`, `binary_sensor_conduit_pump_in_range`, `binary_sensor_conduit_sensor_in_range` | Each needs its own boolean range flag. |
+| `binary_sensor_pump_comm_state`, `binary_sensor_sensor_comm_state`, `pump_suspended` | Each needs its own boolean communication or suspension flag. Both true and false count. |
+| `temp_target` | A [banner list](#temporary-target-exercise-mode) that establishes an active or inactive target. |
+| `last_alarm` | A recent alarm timestamp. |
+| `active_notification` | A recent alarm with an occurrence ID and enough clearance history to determine its status. |
+
+`unsupported` applies to the separate transmitter battery with a `DISPOSABLE` sensor. It also applies to pump battery, pump range, pump communication, suspension and temporary target when CareLink identifies a [standalone Guardian](https://github.com/nightscout/minimed-connect-to-nightscout/blob/57bb042c4342834129ae49bded42cb354ca3bf45/transform.js#L87-L106) (`medicalDeviceFamily` is `GUARDIAN` and neither model field names a pump). Those readings show `unknown`. If the family is missing or conflicts with a pump model, explicit pump readings still count.
+
+`undetermined` means there is too little evidence. For example, a missing alarm tells you nothing about whether the device can report alarms. CareLink remembers observed features in memory for each linked person until a device change, conflicting identification or reload. Phone and transmitter batteries always require current evidence. Both Flex combinations remain [unconfirmed in practice](https://github.com/yo-han/Home-Assistant-Carelink/issues/238).
+
+For a template, replace the example entity ID with your own. The fallback covers missing attributes, including during an outage.
+
+```jinja
+{{ (state_attr('sensor.example_model_number', 'feature_support') or {}).get('pump_suspended', 'undetermined') }}
+```
+
+**Check automations after upgrading.** Reports from the future or older than the last accepted report give `unknown` for live battery, connection, suspension and target readings. Missing or stale timestamps still make these readings `unavailable`. State triggers without a **From** or **To** filter can also run on attribute changes. The feature list stays out of Recorder history. Entity IDs, polling and Nightscout uploads stay the same.
 
 ### Temporary service interruptions
 
@@ -311,20 +338,20 @@ Five binary sensors report whether the pump and glucose sensor are communicating
 | --- | --- |
 | `on` | CareLink reports a connection or a device within range. |
 | `off` | CareLink explicitly reports a disconnection or a device out of range. |
-| `unknown` | The update succeeded, but this field was missing, null or not a boolean. |
+| `unknown` | The field was missing, invalid or [unsupported](#feature-support-per-person), or the report was out of order or in the future. |
 | `unavailable` | The update failed, the connection timestamp is missing or the connection data is at least two hours old. |
 
 **Upgrading an automation?** Earlier versions reported missing values as `off`. For confirmed disconnections, use a [State changed trigger](https://www.home-assistant.io/triggers/state/) with `to: "off"`. Leave **From** empty to catch a disconnection after an `unknown` state. A trigger with `from: "on"` would miss that transition. If you also want alerts about missing data, add a separate trigger for `unknown` or `unavailable`.
 
 ### Pump suspension
 
-**Pump suspended** is a read-only binary sensor. It works with Nightscout disabled. It shows `on` when CareLink reports `pumpSuspended: true` and `off` for `false`. A missing or unrecognised value gives `unknown`. A failed poll, a missing connection timestamp or connection data at least two hours old gives `unavailable`. **Last low glucose suspended marker** remains a separate historical event.
+**Pump suspended** is a read-only binary sensor. It works with Nightscout disabled. It shows `on` when CareLink reports `pumpSuspended: true` and `off` for `false`. A missing or unrecognised value, a standalone sensor or an out-of-order or future report gives `unknown`. A failed poll, a missing connection timestamp or connection data at least two hours old gives `unavailable`. **Last low glucose suspended marker** remains a separate historical event.
 
 The sensor updates on the next successful poll (every 60 seconds by default), plus any delay before CareLink receives the change. It cannot control the pump. Your Home Assistant Recorder settings determine whether and how long the state is kept.
 
 ### Battery triggers
 
-**Check pump battery automations after upgrading.** For every model, **Pump battery level** uses only a numeric `pumpBatteryLevelPercent` from 0 to 100 inclusive. Zero is a valid reading. Missing values, text (including `"20"`), booleans and out-of-range numbers now give `unknown`. Automations that treated a negative value as a low battery may stop firing. The entity ID stays the same.
+**Check pump battery automations after upgrading.** For every pump model, **Pump battery level** uses only a numeric `pumpBatteryLevelPercent` from 0 to 100 inclusive. Zero is a valid reading. Missing values, text (including `"20"`), booleans and out-of-range numbers now give `unknown`. Automations that treated a negative value as a low battery may stop firing. The entity ID stays the same.
 
 In an automation, select a CareLink battery entity and choose [Battery level crossed threshold](https://www.home-assistant.io/triggers/battery.level_crossed_threshold/). On Home Assistant Core 2026.12.3 and 2026.12.4, **Below 20%** fired for a drop from 20% to 19% or 0%. A change from 20% through `unknown` to 19% did not fire. If you also want to know when data goes missing, add a separate state trigger for `unknown`.
 
@@ -349,7 +376,7 @@ A missing or invalid transmitter level, including [status codes such as −1 and
 
 - `on` means CareLink reports a `TEMP_TARGET` banner in `pumpBannerState`. If CareLink supplies a duration, the `time_remaining` attribute estimates minutes left, rounded up. An active banner without a usable duration has no countdown.
 - `off` means the current banner list is empty or contains only other recognised banners. Cancelling early takes effect on the next poll that reports the change.
-- `unknown` means the banner list is missing, incomplete or unrecognised, the report time is ambiguous or in the future, or the estimated end has passed without a new report.
+- `unknown` applies to a standalone sensor or an out-of-order report. It also applies when the banner list is missing, incomplete or unrecognised, the report time is ambiguous or in the future, or the estimated end has passed without a new report.
 - `unavailable` means the poll failed or the connection timestamp is missing or at least two hours old.
 
 Each poll subtracts elapsed time since `lastConduitDateTime` in UTC. Repeated reports and restarts cannot reset the countdown. Home Assistant's history and automation trace settings determine retention.
@@ -364,9 +391,9 @@ Use the optional **CareLink status changes and notifications** blueprint with Ho
 2. Select a connection or range sensor, **Pump suspended** and **Active notification** from the same CareLink device. Mixing devices prevents the automation from running.
 3. Add actions for any of the five changes and save. All actions start empty. For a local alert, add **Persistent notification: Create** under **Connection lost** and enter `{{ alert_message }}` as the message. The built-in text omits names, readings, identifiers and alarm details.
 
-**Connection lost**, **Connection restored**, **Pump suspended** and **Pump resumed** require a direct change between `on` and `off`. Startup, reload and transitions through `unknown` or `unavailable` stay silent.
+**Connection lost**, **Connection restored**, **Pump suspended** and **Pump resumed** require a direct change between `on` and `off`. Startup, reload and transitions through `unknown` or `unavailable` stay silent. A change of pump family, model or sensor type starts a new sequence. The blueprint skips status transitions while device information conflicts.
 
-**New active notification** runs once for each distinct occurrence that CareLink confirms. A new occurrence of the same type counts. Clearing an alarm or receiving it again after a failed poll stays silent. The first fresh update after setup or reload sets a baseline. The integration ignores older responses, future timestamps and data at least two hours old. It remembers the latest alarm in memory and leaves Home Assistant history and trace settings unchanged.
+**New active notification** runs once for each distinct occurrence that CareLink confirms. A new occurrence of the same type counts. Clearing an alarm or receiving it again after a failed poll stays silent. The first fresh update after setup or reload sets a baseline. The integration ignores older responses, future timestamps and data at least two hours old. After a device change, an alarm older than the previous device's last accepted report stays visible in the alarm history without firing this action. The integration remembers the latest alarm in memory and leaves Home Assistant history and trace settings unchanged.
 
 The blueprint uses normal polling (every 60 seconds by default). Changes appear after CareLink reports them and the next poll succeeds. Changes that start and end between polls can be missed.
 
