@@ -1856,6 +1856,7 @@ async def test_reauth_replaces_only_login_and_preserves_settings(
     monkeypatch.setattr(
         carelink, "NightscoutUploader", MagicMock(return_value=uploader)
     )
+    monkeypatch.setattr(carelink, "async_migrate_entity_ids", MagicMock())
     assert await carelink.async_setup_entry(flow.hass, entry)
     assert entry.data == {
         "login_source": source,

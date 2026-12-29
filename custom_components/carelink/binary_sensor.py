@@ -39,20 +39,8 @@ async def async_setup_entry(
         CarelinkStatusEntity(coordinator, description)
         for description in CONNECTIVITY_SENSORS
     ]
-    entities.append(
-        CarelinkStatusEntity(
-            coordinator,
-            PUMP_SUSPENDED_SENSOR,
-            unique_id=f"{DOMAIN}_{entry.entry_id}_{PUMP_SUSPENDED_SENSOR.key}",
-        )
-    )
-    entities.append(
-        CarelinkTempTargetEntity(
-            coordinator,
-            TEMP_TARGET_SENSOR,
-            unique_id=f"{DOMAIN}_{entry.entry_id}_{TEMP_TARGET_SENSOR.key}",
-        )
-    )
+    entities.append(CarelinkStatusEntity(coordinator, PUMP_SUSPENDED_SENSOR))
+    entities.append(CarelinkTempTargetEntity(coordinator, TEMP_TARGET_SENSOR))
     async_add_entities([*entities, CarelinkReadingDelayEntity(coordinator, entry)])
 
 
@@ -121,11 +109,7 @@ class CarelinkReadingDelayEntity(CarelinkEntity, BinarySensorEntity):
     """Report the age of the latest glucose reading independently of the connection."""
 
     def __init__(self, coordinator: DataUpdateCoordinator, entry: ConfigEntry) -> None:
-        super().__init__(
-            coordinator,
-            READING_DELAY_SENSOR,
-            unique_id=f"{DOMAIN}_{entry.entry_id}_{READING_DELAY_SENSOR.key}",
-        )
+        super().__init__(coordinator, READING_DELAY_SENSOR)
         self._delay = timedelta(
             minutes=entry.data.get(READING_DELAY_MINUTES, DEFAULT_READING_DELAY_MINUTES)
         )
