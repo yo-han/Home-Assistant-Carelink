@@ -185,6 +185,30 @@ def assert_destinations(sent, expected):
     assert counts == expected
 
 
+async def test_same_account_glucose_groups(tmp_path, household):
+    """Preserve SugarTV suffixes even if two links share a device name."""
+    readings, *_ = household
+    # Match the generated label of the second device with the first one.
+    readings[FIRST].update(firstName="CareLink", lastName="2", lastSGTrend="UP")
+    readings[SECOND]["lastSGTrend"] = "DOWN"
+    async with running_blueprint(tmp_path, "readings", SOURCES) as hass:
+        entry = await install(hass)
+        await add_second(hass, entry)
+        for slot, direction in (("1", "UP"), ("2", "DOWN")):
+            trend = sample(hass, entry, slot, "last_sg_trend")
+            timestamp = sample(hass, entry, slot, "last_sg_timestamp")
+            assert hass.states.is_state(trend.entity_id, direction)
+            for key, suffix in (
+                ("last_sg_mgdl", "last_glucose_level_mg_dl"),
+                ("last_sg_mmol", "last_glucose_level_mmol"),
+            ):
+                glucose = sample(hass, entry, slot, key)
+                assert glucose.entity_id.endswith(suffix)
+                prefix = glucose.entity_id.removesuffix(suffix)
+                assert prefix + "last_glucose_trend" == trend.entity_id
+                assert prefix + "last_glucose_update" == timestamp.entity_id
+
+
 async def test_two_destinations_and_restart(tmp_path, household, caplog):
     readings, responses, requests, sent, failures = household
     async with running_blueprint(tmp_path, "readings", SOURCES, record=True) as hass:

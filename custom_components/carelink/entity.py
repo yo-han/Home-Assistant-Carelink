@@ -21,7 +21,6 @@ from .const import (
     DEVICE_PUMP_NAME,
     DEVICE_PUMP_SERIAL,
     DOMAIN,
-    INTEGRATION_NAME,
     PUMP_SUSPENDED_SENSOR,
     READING_DELAY_SENSOR,
     SENSOR_KEY_UPDATE_TIMESTAMP,
@@ -173,15 +172,6 @@ class CarelinkEntity(CoordinatorEntity):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = _unique_id(coordinator.scope, description.key)
-        if description.has_entity_name:
-            return  # Home Assistant combines the device and translated entity names.
-        device_name = coordinator.data.get(DEVICE_PUMP_NAME)
-        prefix = INTEGRATION_NAME
-        if coordinator.number != "1":
-            prefix = device_name
-        elif device_name:
-            prefix = f"{INTEGRATION_NAME} {device_name}"
-        self._attr_name = f"{prefix} {description.name}"
 
     @property
     def device_info(self) -> DeviceInfo:
