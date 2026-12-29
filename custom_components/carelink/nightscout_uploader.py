@@ -5,15 +5,14 @@ import json
 import logging
 import math
 import os
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import aiofiles
 import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
-from .const import (
-    CARELINK_CODE_MAP,
-)
+from .const import CARELINK_CODE_MAP, NightscoutStatus
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -57,6 +56,24 @@ def nightscout_needs_confirmation(config):
     except httpx.InvalidURL:
         return True
     return current != previous and config.get("nightscout_path_confirmed") is not True
+
+
+@dataclass
+class _UploadSummary:
+    """Track only outcomes for this call, including partial batches."""
+
+    accepted: set[str] = field(default_factory=set)
+    failed: bool = False
+
+    @property
+    def status(self) -> NightscoutStatus:
+        if self.failed:
+            if self.accepted:
+                return NightscoutStatus.PARTIAL_FAILURE
+            return NightscoutStatus.FAILURE
+        if self.accepted - {"devicestatus"}:
+            return NightscoutStatus.SUCCESS
+        return NightscoutStatus.NO_NEW_RECORDS
 
 
 class NightscoutUploader:
@@ -154,7 +171,10 @@ class NightscoutUploader:
         except FileNotFoundError:
             self._seen_fingerprints = {}
         except (json.JSONDecodeError, OSError) as error:
-            _LOGGER.warning("Failed to load dedup state, starting fresh: %s", error)
+            _LOGGER.warning(
+                "Failed to load dedup state, starting fresh",
+                exc_info=redacted_exception(error),
+            )
             self._seen_fingerprints = {}
         self._dedup_loaded = True
 
@@ -168,7 +188,9 @@ class NightscoutUploader:
                 await f.write(json.dumps(self._seen_fingerprints))
             os.replace(tmp_path, self._dedup_file_path)
         except OSError as error:
-            _LOGGER.warning("Failed to save dedup state: %s", error)
+            _LOGGER.warning(
+                "Failed to save dedup state", exc_info=redacted_exception(error)
+            )
 
     def _purge_old_fingerprints(self):
         """Remove fingerprints older than DEDUP_RETENTION_HOURS."""
@@ -237,11 +259,14 @@ class NightscoutUploader:
             dt = dt.replace(tzinfo=default_tz)
         return dt.astimezone(UTC)
 
-    async def _upload_batch(self, category, endpoint, convert, *args):
+    async def _upload_batch(
+        self, summary: _UploadSummary, category, endpoint, convert, *args
+    ):
         """Keep malformed CareLink data from blocking subsequent categories."""
         try:
             entries = convert(*args)
         except Exception as error:
+            summary.failed = True
             _LOGGER.debug(
                 "Nightscout API: %s conversion failed",
                 category,
@@ -249,10 +274,14 @@ class NightscoutUploader:
             )
             return
 
-        if await self.__set_data(self.__nightscout_url, entries, endpoint):
+        if await self.__set_data(
+            self.__nightscout_url, entries, endpoint, summary=summary
+        ):
             printdbg(f"sending {category} was ok")
 
-    async def __set_data(self, host, data, data_type):
+    async def __set_data(
+        self, host, data, data_type, *, summary: _UploadSummary | None = None
+    ):
         printdbg("__set_data()")
         if len(data) == 0:
             return False
@@ -288,6 +317,17 @@ class NightscoutUploader:
         except ValueError as error:
             printdbg(f"__set_data() failed: {type(error).__name__}")
             success = False
+        except Exception as error:
+            _LOGGER.warning(
+                "Nightscout batch failed", exc_info=redacted_exception(error)
+            )
+            success = False
+
+        if summary is not None:
+            if not success:
+                summary.failed = True
+            if uploaded:
+                summary.accepted.add(data_type)
         printdbg(f"__set_data() {data_type}: uploaded={uploaded}, skipped={skipped}")
         return success
 
@@ -532,12 +572,14 @@ class NightscoutUploader:
             )
         return result
 
-    async def send_recent_data(self, recent_data, timezone):
+    async def send_recent_data(self, recent_data, timezone) -> NightscoutStatus:
         """Upload each Nightscout category in order, then persist successful uploads."""
         await self._load_dedup_state()
         self._purge_old_fingerprints()
 
+        summary = _UploadSummary()
         await self._upload_batch(
+            summary,
             "device status",
             "devicestatus",
             self._device_status,
@@ -548,6 +590,7 @@ class NightscoutUploader:
         sgs = recent_data.get("sgs")
         if sgs is not None:
             await self._upload_batch(
+                summary,
                 "SGS entries",
                 "entries",
                 self._sg_entries,
@@ -563,12 +606,15 @@ class NightscoutUploader:
                 ("meal bolus", self._meal_entries),
                 ("auto bolus", self._auto_bolus_entries),
             ):
-                await self._upload_batch(name, "treatments", convert, markers, timezone)
+                await self._upload_batch(
+                    summary, name, "treatments", convert, markers, timezone
+                )
 
         history = recent_data.get("notificationHistory")
         if history is not None:
             for kind in ("ALARM", "MESSAGE", "ALERT"):
                 await self._upload_batch(
+                    summary,
                     kind,
                     "treatments",
                     self._notification_entries,
@@ -578,6 +624,7 @@ class NightscoutUploader:
                 )
 
         await self._save_dedup_state()
+        return summary.status
 
     async def __test_server_connection(self):
         url = _api_url(self.__nightscout_url, "devicestatus.json")

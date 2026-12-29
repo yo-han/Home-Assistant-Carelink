@@ -1,6 +1,8 @@
 """Verify CareLink's Home Assistant entity contracts with synthetic pump data."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -43,7 +45,7 @@ async def setup_entities(coordinator, entry_id="test", **config):
     for platform in (sensor, binary_sensor):
         await platform.async_setup_entry(hass, entry, entities.extend)
     by_id = {entity.unique_id: entity for entity in entities}
-    assert len(by_id) == len(entities) == 46
+    assert len(by_id) == len(entities) == 48
     return by_id
 
 
@@ -235,11 +237,12 @@ async def test_battery_percentage_readings(coordinator, battery_data, field, uni
 
 
 async def test_availability(coordinator, monkeypatch):
-    """Stale data exceptions never override a failed coordinator refresh."""
+    """Only diagnostic outcomes remain visible during a failed refresh."""
     now = datetime(2026, 1, 1, tzinfo=UTC)
     monkeypatch.setattr(dt_util, "utcnow", lambda: now)
     entities = await setup_entities(coordinator)
-    stale_exceptions = {
+    diagnostics = {"carelink_test_refresh_status", "carelink_test_nightscout_status"}
+    stale_exceptions = diagnostics | {
         "carelink_last_update_timestamp",
         "carelink_last_sg_timestamp",
         "carelink_last_alarm",
@@ -257,9 +260,9 @@ async def test_availability(coordinator, monkeypatch):
     coordinator.data["last_update_timestamp"] = boundary
     assert available() == stale_exceptions
     coordinator.last_update_success = False
-    assert available() == set()
+    assert available() == diagnostics
     coordinator.data["last_update_timestamp"] = now
-    assert available() == set()
+    assert available() == diagnostics
 
 
 async def test_reading_delay_per_entry(coordinator, monkeypatch):
@@ -398,3 +401,39 @@ async def test_temp_target_wall_clock(
     else:
         assert target.is_on is True
         assert target.extra_state_attributes == {"time_remaining": expected_minutes}
+
+
+async def test_status_metadata_and_translations(coordinator):
+    """Expose only fixed, translated enum values for each config entry."""
+    entities = await setup_entities(coordinator)
+    component = Path(sensor.__file__).parent
+    translations = [
+        component / "strings.json",
+        *sorted((component / "translations").glob("*.json")),
+    ]
+    for key, options in {
+        "refresh_status": {"not_run", "success", "failure"},
+        "nightscout_status": {
+            "not_run",
+            "disabled",
+            "success",
+            "failure",
+            "partial_failure",
+            "no_new_records",
+        },
+    }.items():
+        status = entities[f"carelink_test_{key}"]
+        assert status.device_class == "enum"
+        assert status.entity_category == "diagnostic"
+        assert status.device_info is None
+        assert status.has_entity_name
+        assert status.translation_key == key
+        assert set(status.options) == options
+        assert not status.extra_state_attributes
+        for translation in translations:
+            labels = json.loads(translation.read_text())["entity"]["sensor"][key]
+            assert labels["name"].strip()
+            assert labels["state"].keys() == options
+            assert len(
+                {name.strip() for name in labels["state"].values() if name.strip()}
+            ) == len(options)

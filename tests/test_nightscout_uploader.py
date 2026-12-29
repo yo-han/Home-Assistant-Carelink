@@ -1022,3 +1022,113 @@ async def test_redirect_rejects_new_or_changed_userinfo(
             f"https://{userinfo}nightscout.example.com", [{"sgv": 123}], "entries"
         )
     assert len(requests) == 1
+
+
+@pytest.fixture
+def upload_data(mock_recent_data):
+    """Include both readings, a treatment and one device update."""
+    return {
+        **mock_recent_data,
+        "conduitBatteryStatus": "NORMAL",
+        "systemStatusMessage": "NORMAL",
+        "pumpSuspended": False,
+        "activeInsulin": None,
+        "markers": [
+            _marker("AUTO_BASAL_DELIVERY", "2024-01-15T12:00:00Z", bolusAmount=0.05)
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("rejected", "expected", "retry"),
+    [
+        (set(), "success", []),
+        ({"devicestatus"}, "partial_failure", []),
+        ({118}, "partial_failure", [118, 120]),
+        ({120}, "partial_failure", [120]),
+        ({"treatments"}, "partial_failure", ["treatments"]),
+        ({118, "treatments"}, "partial_failure", [118, 120, "treatments"]),
+        ({"devicestatus", 120, "treatments"}, "partial_failure", [120, "treatments"]),
+        ({"devicestatus", 118, "treatments"}, "failure", [118, 120, "treatments"]),
+    ],
+)
+async def test_batch_results_and_retries(
+    mock_nightscout_uploader, upload_data, rejected, expected, retry, tmp_path
+):
+    """Use actual requests. A failure only stops the current batch."""
+    requests = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        key = body.get("sgv", request.url.path.split("/")[-1])
+        requests.append((key, request))
+        return httpx.Response(503 if key in rejected else 200)
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        assert await uploader.send_recent_data(upload_data, UTC) == expected
+        sent = [118] if 118 in rejected else [118, 120]
+        assert [key for key, _ in requests] == ["devicestatus", *sent, "treatments"]
+        device = requests[0][1]
+        assert json.loads(device.content) == {
+            "device": "MMT-1780",
+            "created_at": "2024-01-15T12:00:00+00:00",
+            "pump": {
+                "battery": {"status": "NORMAL", "voltage": 100},
+                "status": {"status": "NORMAL", "suspended": False},
+                "reservoir": 50,
+            },
+        }
+        # A new uploader must retry exactly the records still outstanding.
+        uploader = NightscoutUploader(
+            "https://nightscout.example.com",
+            "mock_api_secret",
+            str(tmp_path),
+            "test_entry",
+        )
+        uploader._async_client = http
+        rejected = set()
+        requests.clear()
+        expected_retry = "success" if retry else "no_new_records"
+        assert await uploader.send_recent_data(upload_data, UTC) == expected_retry
+        assert [key for key, _ in requests] == ["devicestatus", *retry]
+        requests.clear()
+        assert await uploader.send_recent_data(upload_data, UTC) == "no_new_records"
+        assert [key for key, _ in requests] == ["devicestatus"]
+        assert requests[0][1].content == device.content
+        rejected = {"devicestatus"}
+        requests.clear()
+        assert await uploader.send_recent_data(upload_data, UTC) == "failure"
+        assert [key for key, _ in requests] == ["devicestatus"]
+        [dedup] = tmp_path.iterdir()
+        assert dedup.name == "carelink_ns_dedup_test_entry.json"
+        fingerprints = json.loads(dedup.read_text())
+        assert len(fingerprints) == 3
+        for key, timestamp in fingerprints.items():
+            assert len(bytes.fromhex(key)) == 32
+            assert datetime.fromisoformat(timestamp).tzinfo is UTC
+
+
+async def test_partial_device_status_without_records(
+    mock_nightscout_uploader, upload_data
+):
+    """The older IOB may require a second, independently failing status POST."""
+    upload_data.update(
+        sgs=[],
+        markers=[],
+        activeInsulin={"amount": 1, "datetime": "2024-01-15T11:00:00Z"},
+    )
+    responses = iter((200, 503, 200, 200))
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(next(responses))
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        assert await uploader.send_recent_data(upload_data, UTC) == "partial_failure"
+        assert await uploader.send_recent_data(upload_data, UTC) == "no_new_records"
+        assert [r.url.path for r in requests] == ["/api/v1/devicestatus"] * 4

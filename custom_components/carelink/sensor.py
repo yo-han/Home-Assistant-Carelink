@@ -6,6 +6,7 @@ from typing import Any
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
+    SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
@@ -13,8 +14,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from . import CarelinkCoordinator
 from .const import (
     ALERT_SIGNAL,
     COORDINATOR,
@@ -29,6 +32,7 @@ from .const import (
     SENSOR_KEY_SENSOR_BATTERY_LEVEL,
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSORS,
+    STATUS_SENSORS,
 )
 from .entity import CarelinkEntity
 
@@ -54,7 +58,37 @@ async def async_setup_entry(
         else:
             entity_type = CarelinkSensorEntity
         entities.append(entity_type(coordinator, description))
+    entities.extend(
+        CarelinkStatusEntity(coordinator, entry.entry_id, description)
+        for description in STATUS_SENSORS
+    )
     async_add_entities(entities)
+
+
+class CarelinkStatusEntity(CoordinatorEntity[CarelinkCoordinator], SensorEntity):
+    """Entry diagnostics are independent of pump identity and reading freshness."""
+
+    def __init__(
+        self,
+        coordinator: CarelinkCoordinator,
+        entry_id: str,
+        description: SensorEntityDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{DOMAIN}_{entry_id}_{description.key}"
+
+    @property
+    def available(self) -> bool:
+        """A failed refresh is itself a reportable state."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Return a technical outcome without any CareLink payload fields."""
+        if self.entity_description.key == "refresh_status":
+            return self.coordinator.refresh_status
+        return self.coordinator.nightscout_status
 
 
 class CarelinkSensorEntity(CarelinkEntity, SensorEntity):

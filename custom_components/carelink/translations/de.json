@@ -99,6 +99,27 @@
     }
   },
   "entity": {
+    "sensor": {
+      "refresh_status": {
+        "name": "CareLink-Aktualisierung",
+        "state": {
+          "not_run": "Noch nicht aktualisiert",
+          "success": "Erfolgreich",
+          "failure": "Fehlgeschlagen"
+        }
+      },
+      "nightscout_status": {
+        "name": "Nightscout-Upload",
+        "state": {
+          "disabled": "Deaktiviert",
+          "not_run": "Noch nicht hochgeladen",
+          "no_new_records": "Keine neuen Daten (Gerätestatus gesendet)",
+          "success": "Erfolgreich",
+          "partial_failure": "Teilweise fehlgeschlagen",
+          "failure": "Fehlgeschlagen"
+        }
+      }
+    },
     "binary_sensor": {
       "pump_suspended": {
         "name": "Pumpe pausiert"

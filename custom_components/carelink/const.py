@@ -1,6 +1,7 @@
 """Constants for the carelink integration."""
 
 from datetime import timedelta
+from enum import StrEnum
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -109,6 +110,45 @@ PERCENT = "%"
 DURATION_HOUR = "h"
 DURATION_MINUTE = "m"
 UNITS = "units"
+
+
+class RefreshStatus(StrEnum):
+    """Outcome of the latest CareLink poll."""
+
+    NOT_RUN = "not_run"
+    SUCCESS = "success"
+    FAILURE = "failure"
+
+
+class NightscoutStatus(StrEnum):
+    """Outcome of the last optional upload, independent of the current poll."""
+
+    DISABLED = "disabled"
+    NOT_RUN = "not_run"
+    NO_NEW_RECORDS = "no_new_records"
+    SUCCESS = "success"
+    PARTIAL_FAILURE = "partial_failure"
+    FAILURE = "failure"
+
+
+STATUS_SENSORS = (
+    SensorEntityDescription(
+        key="refresh_status",
+        translation_key="refresh_status",
+        has_entity_name=True,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.ENUM,
+        options=list(RefreshStatus),
+    ),
+    SensorEntityDescription(
+        key="nightscout_status",
+        translation_key="nightscout_status",
+        has_entity_name=True,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.ENUM,
+        options=list(NightscoutStatus),
+    ),
+)
 
 SENSORS = (
     SensorEntityDescription(

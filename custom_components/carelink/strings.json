@@ -99,6 +99,27 @@
     }
   },
   "entity": {
+    "sensor": {
+      "refresh_status": {
+        "name": "CareLink refresh",
+        "state": {
+          "not_run": "Not yet refreshed",
+          "success": "Successful",
+          "failure": "Failed"
+        }
+      },
+      "nightscout_status": {
+        "name": "Nightscout upload",
+        "state": {
+          "disabled": "Disabled",
+          "not_run": "Not yet uploaded",
+          "no_new_records": "No new records (device status sent)",
+          "success": "Successful",
+          "partial_failure": "Partially failed",
+          "failure": "Failed"
+        }
+      }
+    },
     "binary_sensor": {
       "pump_suspended": {
         "name": "Pump suspended"

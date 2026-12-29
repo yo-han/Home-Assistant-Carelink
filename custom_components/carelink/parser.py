@@ -201,6 +201,15 @@ def get_temp_target(
     return (False if complete else None), None
 
 
+def update_temp_target(data: dict, raw: dict) -> None:
+    """Calculate the countdown from the original report at the current time."""
+    data[const.TEMP_TARGET], data[const.TEMP_TARGET_REMAINING] = get_temp_target(
+        raw.get("pumpBannerState"),
+        data.get(const.SENSOR_KEY_UPDATE_TIMESTAMP),
+        dt_util.utcnow(),
+    )
+
+
 def _mmol(mgdl: float) -> float:
     return round(mgdl * 0.0555, 2)
 
@@ -375,11 +384,7 @@ def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
         data[const.SENSOR_KEY_UPDATE_TIMESTAMP] = convert_date_to_isodate(
             last_update
         ).replace(tzinfo=timezone)
-    data[const.TEMP_TARGET], data[const.TEMP_TARGET_REMAINING] = get_temp_target(
-        raw.get("pumpBannerState"),
-        data.get(const.SENSOR_KEY_UPDATE_TIMESTAMP),
-        dt_util.utcnow(),
-    )
+    update_temp_target(data, raw)
     therapy = raw.get("therapyAlgorithmState") or {}
     data[const.SENSOR_KEY_ACTIVE_BASAL_PATTERN] = therapy.get("autoModeShieldState")
     data.update(_glucose(raw, timezone))

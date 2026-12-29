@@ -5,14 +5,16 @@ import base64
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntries, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -25,6 +27,7 @@ from custom_components.carelink import (
     const,
     create_client,
     repair_id,
+    sensor,
 )
 from custom_components.carelink.api import CARELINK_CONFIG_URL
 
@@ -130,6 +133,8 @@ async def test_setup_retry(coordinator, service, endpoint, fault):
         await coordinator.async_config_entry_first_refresh()
     assert isinstance(failure.value.__cause__, UpdateFailed)
     assert requests[-1][0] == endpoint
+    assert coordinator.refresh_status == "failure"
+    assert coordinator.nightscout_status == "not_run"
     coordinator.uploader.send_recent_data.assert_not_awaited()
 
     responses[endpoint] = good
@@ -331,6 +336,39 @@ async def test_reading_delay_recovery(coordinator, service, monkeypatch):
     await coordinator.async_refresh()
     assert delayed.available and delayed.is_on is None
     assert [path for path, _ in requests].count(endpoint) == 5
+
+
+@pytest.mark.parametrize(("minutes", "expected"), [(3, None), (6, 3)])
+@pytest.mark.parametrize("succeeds", [True, False])
+async def test_temp_target_ages_during_upload(
+    coordinator, service, binary_entities, monkeypatch, minutes, expected, succeeds
+):
+    """Report the time remaining when HA receives the update, even after a timeout."""
+    _, responses, _ = service
+    raw = responses["/display/message"]["patientData"]
+    raw["pumpBannerState"] = [{"type": "TEMP_TARGET", "timeRemaining": minutes}]
+    entity = binary_entities["temp_target"]
+    now = datetime(2024, 1, 15, 12, 2, 59, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+
+    async def upload(*args):
+        nonlocal now
+        now += timedelta(seconds=2)
+        if not succeeds:
+            raise httpx.ReadTimeout("timeout")
+        return const.NightscoutStatus.SUCCESS
+
+    coordinator.uploader.send_recent_data.side_effect = upload
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.nightscout_status == ("success" if succeeds else "failure")
+    state = coordinator.hass.states.get(entity.entity_id)
+    if expected is None:
+        assert state.state == "unknown"
+        assert "time_remaining" not in state.attributes
+    else:
+        assert state.state == "on"
+        assert state.attributes["time_remaining"] == expected
 
 
 async def test_temp_target_recovery(
@@ -1938,3 +1976,185 @@ async def test_two_entries_get_distinct_repairs(
     reload.assert_called_once_with(first)
     entries.flow.async_abort(original_second)
     await hass.async_stop(force=True)
+
+
+@asynccontextmanager
+async def status_sensors(hass, entry_id, client, uploader):
+    """Run one entry with the real coordinator, sensors and HA state machine."""
+    entry = MagicMock(
+        entry_id=entry_id, data={}, state=ConfigEntryState.SETUP_IN_PROGRESS
+    )
+    data = {const.CLIENT: client, const.UPLOADER: uploader}
+    hass.data.setdefault(const.DOMAIN, {})[entry_id] = data
+    coord = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+    data[const.COORDINATOR] = coord
+    attached = []
+    try:
+        assert coord.refresh_status == "not_run"
+        assert coord.nightscout_status == ("not_run" if uploader else "disabled")
+        await coord.async_config_entry_first_refresh()
+        platform = EntityPlatform(
+            hass=hass,
+            logger=logging.getLogger(__name__),
+            domain="sensor",
+            platform_name=const.DOMAIN,
+            platform=sensor,
+            scan_interval=coord.update_interval,
+            entity_namespace=None,
+        )
+        platform.config_entry = entry
+        entities = []
+        await sensor.async_setup_entry(hass, entry, entities.extend)
+        for entity in entities:
+            if (
+                entity.translation_key not in ("refresh_status", "nightscout_status")
+                and entity.entity_description.key != "last_sg_mgdl"
+            ):
+                continue
+            if entity.translation_key:
+                assert (
+                    entity.unique_id == f"carelink_{entry_id}_{entity.translation_key}"
+                )
+                entity.entity_id = f"sensor.{entity.unique_id}"
+            else:
+                entity.entity_id = f"sensor.{entry_id}_{entity.unique_id}"
+            entity.add_to_platform_start(hass, platform, None)
+            await entity.add_to_platform_finish()
+            attached.append(entity)
+
+        def state(key):
+            entity = next(e for e in attached if e.entity_description.key == key)
+            return hass.states.get(entity.entity_id)
+
+        yield coord, state
+    finally:
+        for entity in attached:
+            await entity.async_remove()
+            assert hass.states.get(entity.entity_id) is None
+        await coord.async_shutdown()
+
+
+async def test_status_recovery_and_entry_isolation(
+    service, mock_nightscout_uploader, tmp_path, monkeypatch
+):
+    """A Nightscout outage must not invalidate CareLink or other entries."""
+    client, responses, carelink_requests = service
+    raw = responses["/display/message"]["patientData"]
+    raw.update(
+        clientTimeZoneName="UTC",
+        conduitBatteryStatus="NORMAL",
+        systemStatusMessage="NORMAL",
+        pumpSuspended=False,
+        activeInsulin=None,
+        firstName="private-first",
+        lastName="private-last",
+    )
+    now = datetime(2024, 1, 15, 12, 1, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    hass = HomeAssistant(str(tmp_path))
+    hass.config_entries = ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    if hasattr(device_registry, "async_setup"):
+        device_registry.async_setup(hass)
+        await device_registry.async_load(hass)
+    await entity_registry.async_load(hass)
+    other = create_client({"patientId": "selected"}, str(tmp_path), "other")
+    other._async_client = client._async_client
+    requests = []
+    online = False
+    reject_latest = True
+
+    def respond(request):
+        requests.append(request)
+        if not online:
+            raise httpx.ReadTimeout("private-network-error")
+        if reject_latest and json.loads(request.content).get("sgv") == 120:
+            return httpx.Response(503, text="private-response-error")
+        return httpx.Response(200, json={"private-response": "private-value"})
+
+    uploader = mock_nightscout_uploader
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        uploader._async_client = http
+        async with (
+            status_sensors(hass, "test_entry", client, uploader) as (coord, state),
+            status_sensors(hass, "other", other, None) as (_, other_state),
+        ):
+            assert state("refresh_status").state == "success"
+            assert state("nightscout_status").state == "failure"
+            assert other_state("nightscout_status").state == "disabled"
+            assert state("last_sg_mgdl").state == "120"
+            assert [r.url.path for r in requests] == [
+                "/api/v1/devicestatus",
+                "/api/v1/entries",
+            ]
+            for key in ("refresh_status", "nightscout_status"):
+                attrs = state(key).attributes
+                assert not set(attrs) - {"friendly_name", "device_class", "options"}
+                for private in (
+                    "private-",
+                    "MOCK123456",
+                    "nightscout.example.com",
+                    "mock_api_secret",
+                    "120",
+                ):
+                    assert private not in json.dumps(dict(attrs))
+
+            online = True
+            await coord.async_refresh()
+            assert state("nightscout_status").state == "partial_failure"
+            assert len(requests) == 5
+            reject_latest = False
+            await coord.async_refresh()
+            assert state("nightscout_status").state == "success"
+            assert len(requests) == 7
+            assert json.loads(requests[-1].content)["sgv"] == 120
+            await coord.async_refresh()
+            assert state("nightscout_status").state == "no_new_records"
+            assert len(requests) == 8
+            assert requests[-1].url.path == "/api/v1/devicestatus"
+            assert all(r.method == "POST" for r in requests)
+
+            good = responses["/display/message"]
+            responses["/display/message"] = 503
+            await coord.async_refresh()
+            assert state("refresh_status").state == "failure"
+            assert state("nightscout_status").state == "no_new_records"
+            assert state("last_sg_mgdl").state == "unavailable"
+            assert other_state("refresh_status").state == "success"
+            assert other_state("nightscout_status").state == "disabled"
+            assert len(requests) == 8
+            # A second failed poll does not notify HA coordinator listeners.
+            # Do not attempt an upload for a report that cannot be parsed.
+            online = False
+            responses["/display/message"] = {
+                "patientData": {**raw, "averageSG": "invalid"}
+            }
+            await coord.async_refresh()
+            assert state("refresh_status").state == coord.refresh_status == "failure"
+            assert state("nightscout_status").state == coord.nightscout_status
+            assert coord.nightscout_status == "no_new_records"
+            assert state("last_sg_mgdl").state == "unavailable"
+            assert len(requests) == 8
+            online = True
+            responses["/display/message"] = good
+            raw["sgs"][0]["sg"] = 125
+            await coord.async_refresh()
+            assert state("refresh_status").state == "success"
+            assert state("nightscout_status").state == "success"
+            assert state("last_sg_mgdl").state == "125"
+            assert len(requests) == 10
+            assert sum(path == "/display/message" for path, _ in carelink_requests) == 8
+
+
+async def test_unexpected_upload_error_is_private(coordinator, caplog):
+    """Failures outside an individual POST cannot invalidate the CareLink poll."""
+    coordinator.uploader.send_recent_data.side_effect = RuntimeError(
+        "private-upload-error"
+    )
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.refresh_status == "success"
+    assert coordinator.nightscout_status == "failure"
+    assert coordinator.data["last_sg_mgdl"] == 120
+    assert "Nightscout upload failed" in caplog.text
+    assert "private-upload-error" not in caplog.text

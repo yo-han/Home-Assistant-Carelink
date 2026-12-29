@@ -167,6 +167,24 @@ Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `io
 - Alerts
 - Messages
 
+### Refresh and upload status
+
+Home Assistant adds two diagnostic sensors to each entry after the first successful CareLink refresh. Find them in the **Entities** list for the Carelink integration.
+
+- **CareLink refresh** reports `success` or `failure` for the latest poll. Use **Reading delayed** to check the age of the measurement.
+- **Nightscout upload** keeps the last upload result if a CareLink outage prevents the next attempt.
+
+| Nightscout state for automations | Meaning |
+| --- | --- |
+| `disabled` | Uploads are turned off or paused pending confirmation of the destination. Check **Settings &rarr; System &rarr; Repairs**. |
+| `not_run` | No upload has run yet. Both operations start at `not_run` when uploads are enabled. |
+| `no_new_records` | Nightscout accepted device status. There were no new readings or treatments to send. |
+| `success` | Nightscout accepted new records and all other uploads succeeded. |
+| `partial_failure` | Nightscout accepted some data, but another record or category failed. |
+| `failure` | The upload failed without a confirmed success. |
+
+The integration retries failed records on the next poll if CareLink still supplies them. The diagnostic sensors make no extra requests. Your Home Assistant history and automation trace settings determine how long the states are kept.
+
 ## Supported devices
 
 - [Medtronic Guardian Connect CGM](https://hcp.medtronic-diabetes.com.au/guardian-connect) (*to be confirmed*)
