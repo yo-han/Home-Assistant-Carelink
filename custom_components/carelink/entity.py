@@ -45,6 +45,13 @@ def _unique_id(entry_id: str, key: str) -> str:
     return f"{DOMAIN}_{entry_id}_{key}"
 
 
+def _owns_device(device: dr.DeviceEntry, entry_id: str) -> bool:
+    """Older Core versions can associate one device with multiple entries."""
+    if hasattr(device, "config_entry_id"):
+        return device.config_entry_id == entry_id
+    return device.config_entries == {entry_id}
+
+
 @callback
 def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
     """Scope known global IDs in place before either platform registers entities."""
@@ -55,7 +62,13 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
     devices = {
         device.id: device.identifiers
         for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
+        if _owns_device(device, entry_id)
+        and any(
+            domain == DOMAIN and isinstance(value, str) and value.strip()
+            for domain, value in device.identifiers
+        )
     }
+    previous = set()
     changes = {}
     ambiguous = False
     for platform, key in _PUMP_KEYS:
@@ -72,6 +85,9 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
                     "Conflicting CareLink entity ownership. Check the registry before reloading."
                 )
 
+            if destination.device_id:
+                previous.add(destination.device_id)
+
         if (platform, key) not in _LEGACY_KEYS:
             continue
         legacy = registry.async_get_entity_id(platform, DOMAIN, f"{DOMAIN}_{key}")
@@ -83,15 +99,24 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
         if not row.config_entry_id or target or row.device_id not in devices:
             ambiguous = True
             continue
+        if not isinstance(serial, str) or not serial.strip():
+            # A partial response must not strand every existing entity.
+            raise ConfigEntryNotReady(
+                "Waiting for the CareLink device before upgrading entities"
+            )
         if (DOMAIN, serial) not in devices[row.device_id]:
-            if not serial:
-                # A partial response must not strand every existing entity.
-                raise ConfigEntryNotReady(
-                    "Waiting for the CareLink device before upgrading entities"
-                )
             ambiguous = True
             continue
         changes[legacy] = unique_id
+        previous.add(row.device_id)
+
+    # The phone serial can be absent, shared or change on the next poll.
+    # Retain an established device and give new devices an entry-specific ID.
+    if len(previous) > 1:
+        raise ConfigEntryError("Conflicting CareLink device ownership")
+    coordinator.device_identifiers = (
+        devices[previous.pop()] if previous else {(DOMAIN, entry_id)}
+    )
 
     if ambiguous:
         _LOGGER.warning(
@@ -127,7 +152,7 @@ class CarelinkEntity(CoordinatorEntity):
         """Return the pump described by the latest coordinator data."""
         data = self.coordinator.data
         return DeviceInfo(
-            identifiers={(DOMAIN, data[DEVICE_PUMP_SERIAL])},
+            identifiers=self.coordinator.device_identifiers,
             name=data[DEVICE_PUMP_NAME],
             manufacturer="Medtronic",
             model=data[DEVICE_PUMP_MODEL],

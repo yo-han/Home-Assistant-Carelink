@@ -106,7 +106,7 @@ Before each poll the integration checks that the saved link is active. If it dis
 
 Make a Home Assistant backup before updating. Keep your existing CareLink entries. If you have several, pause their automations until you have checked the sources after the update.
 
-Home Assistant now identifies each sensor by its configuration entry and sensor key. When the saved entry and device match, the update changes only the internal unique ID. Entity IDs, custom names, disabled settings, history and references in dashboards and automations stay in place. An entry that previously had missing sensors gets its own set.
+Home Assistant now identifies each sensor by its configuration entry and sensor key. When the saved entry and device match, the update changes only the internal unique ID. Entity IDs, custom names, disabled settings, history and references in dashboards and automations stay in place. An entry that previously had missing sensors gets its own set. New devices belong to a single configuration even if the phone identifier is missing or shared.
 
 After restarting, open **Settings → Devices & services → Carelink**. Check each device against the intended CareLink account and verify the entities selected on your dashboards and in your automations. An earlier collision may already have changed which device an entity belonged to. The update cannot reconstruct that earlier assignment or separate past readings.
 

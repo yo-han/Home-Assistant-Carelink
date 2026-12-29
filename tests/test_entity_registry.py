@@ -2,7 +2,7 @@
 
 import asyncio
 import inspect
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -16,10 +16,12 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.carelink.const import (
     CONNECTIVITY_SENSORS,
     COORDINATOR,
+    DEVICE_PUMP_SERIAL,
     DOMAIN,
     SENSORS,
 )
 from custom_components.carelink.entity import CarelinkEntity
+from custom_components.carelink.trigger import _attach_alerts
 
 from .blueprints import running_blueprint
 
@@ -99,7 +101,10 @@ def pump_rows(hass, entry):
 def verify_pump(hass, entry, value):
     assert entry.state == ConfigEntryState.LOADED
     (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert device.identifiers == {(DOMAIN, f"serial-{entry.data['patientId']}")}
+    assert device.identifiers in (
+        {(DOMAIN, entry.entry_id)},
+        {(DOMAIN, f"serial-{entry.data['patientId']}")},
+    )
     rows = {row.unique_id: row for row in pump_rows(hass, entry)}
     prefix = f"carelink_{entry.entry_id}_"
     assert set(rows) == {prefix + key for key in PUMP_KEYS}
@@ -153,11 +158,25 @@ def legacy_id(entity):
     return entity._attr_unique_id
 
 
+@contextmanager
+def legacy_registration():
+    """Recreate both registry keys used before the upgrade."""
+
+    def device_info(entity):
+        return {"identifiers": {(DOMAIN, entity.coordinator.data[DEVICE_PUMP_SERIAL])}}
+
+    with (
+        patch.object(CarelinkEntity, "unique_id", property(legacy_id)),
+        patch.object(CarelinkEntity, "device_info", property(device_info)),
+    ):
+        yield
+
+
 async def test_upgrade_one_entry(tmp_path, clients, caplog):
     """A user-renamed automation source and recorder history survive restart."""
     alpha = account("alpha")
     async with installation(tmp_path, clients, record=True) as hass:
-        with patch.object(CarelinkEntity, "unique_id", property(legacy_id)):
+        with legacy_registration():
             await hass.config_entries.async_add(alpha)
             await hass.async_block_till_done()
         registry = er.async_get(hass)
@@ -224,7 +243,7 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
 async def test_upgrade_collision(tmp_path, clients, caplog, reverse):
     alpha, beta = account("alpha"), account("beta")
     async with installation(tmp_path, clients) as hass:
-        with patch.object(CarelinkEntity, "unique_id", property(legacy_id)):
+        with legacy_registration():
             await hass.config_entries.async_add(alpha)
             await hass.config_entries.async_add(beta)
             await hass.async_block_till_done()
@@ -291,7 +310,7 @@ async def test_foreign_target(tmp_path, clients, caplog, foreign):
     """Check all destinations before migrating any legacy rows."""
     alpha, beta = account("alpha"), account("beta")
     async with installation(tmp_path, clients) as hass:
-        with patch.object(CarelinkEntity, "unique_id", property(legacy_id)):
+        with legacy_registration():
             await hass.config_entries.async_add(alpha)
         assert await hass.config_entries.async_unload(alpha.entry_id)
         original = {row.entity_id: row.unique_id for row in pump_rows(hass, alpha)}
@@ -323,7 +342,7 @@ async def test_mismatched_device(tmp_path, clients, caplog):
     """A contradictory device association must not acquire a new source."""
     alpha, beta = account("alpha"), account("beta")
     async with installation(tmp_path, clients) as hass:
-        with patch.object(CarelinkEntity, "unique_id", property(legacy_id)):
+        with legacy_registration():
             await hass.config_entries.async_add(alpha)
         assert await hass.config_entries.async_unload(alpha.entry_id)
         registry = er.async_get(hass)
@@ -349,7 +368,7 @@ async def test_upgrade_waits_for_device(tmp_path, clients):
     """An incomplete first poll must not permanently replace a working registry."""
     alpha = account("alpha")
     async with installation(tmp_path, clients) as hass:
-        with patch.object(CarelinkEntity, "unique_id", property(legacy_id)):
+        with legacy_registration():
             await hass.config_entries.async_add(alpha)
         assert await hass.config_entries.async_unload(alpha.entry_id)
         before = {row.entity_id: row.id for row in pump_rows(hass, alpha)}
@@ -363,3 +382,84 @@ async def test_upgrade_waits_for_device(tmp_path, clients):
         clients["alpha"].get_recent_data.return_value = snapshot("alpha", 120)
         assert await hass.config_entries.async_reload(alpha.entry_id)
         assert verify_pump(hass, alpha, 120) == before
+        # A partial reload after migration must retain the original device.
+        clients["alpha"].get_recent_data.return_value.pop("conduitSerialNumber")
+        assert await hass.config_entries.async_reload(alpha.entry_id)
+        assert verify_pump(hass, alpha, 120) == before
+        (device,) = dr.async_entries_for_config_entry(
+            dr.async_get(hass), alpha.entry_id
+        )
+        assert device.identifiers == {(DOMAIN, "serial-alpha")}
+
+
+@pytest.mark.parametrize("serial", [None, " ", "same-phone"])
+async def test_distinct_devices_without_unique_serial(tmp_path, clients, serial):
+    """Missing or shared phone serials must not join different configurations."""
+    alpha, beta = account("alpha"), account("beta")
+    for client in clients.values():
+        reading = client.get_recent_data.return_value
+        reading["conduitSerialNumber"] = serial
+        reading["pumpSuspended"] = False
+    async with installation(tmp_path, clients) as hass:
+        await asyncio.gather(*(hass.config_entries.async_add(e) for e in (alpha, beta)))
+        await hass.async_block_till_done()
+        first = verify_pump(hass, alpha, 111)
+        second = verify_pump(hass, beta, 222)
+
+        def find(entry, key):
+            return er.async_get(hass).async_get_entity_id(
+                "sensor" if key == "active_notification" else "binary_sensor",
+                DOMAIN,
+                f"carelink_{entry.entry_id}_{key}",
+            )
+
+        mixed = {
+            "connection": find(alpha, "binary_sensor_conduit_in_range"),
+            "suspension": find(beta, "pump_suspended"),
+            "notification": find(alpha, "active_notification"),
+        }
+        assert all(mixed.values())
+        events = []
+        detach = _attach_alerts(hass, mixed, lambda change, ctx: events.append(change))
+        try:
+            clients["beta"].get_recent_data.return_value = {
+                **snapshot("beta", 225),
+                "pumpSuspended": True,
+            }
+            await hass.data[DOMAIN][beta.entry_id][COORDINATOR].async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.is_state(mixed["suspension"], "on")
+            assert not events
+        finally:
+            detach()
+        for entry in (alpha, beta):
+            clients[entry.data["patientId"]].get_recent_data.return_value.pop(
+                "conduitSerialNumber"
+            )
+            assert await hass.config_entries.async_reload(entry.entry_id)
+        assert verify_pump(hass, alpha, 111) == first
+        assert verify_pump(hass, beta, 225) == second
+        for entry in (alpha, beta):
+            (device,) = dr.async_entries_for_config_entry(
+                dr.async_get(hass), entry.entry_id
+            )
+            assert device.identifiers == {(DOMAIN, entry.entry_id)}
+
+
+async def test_missing_legacy_identifier_is_not_a_match(tmp_path, clients):
+    """A missing identifier cannot prove ownership of a legacy registry row."""
+    alpha = account("alpha")
+    async with installation(tmp_path, clients) as hass:
+        with legacy_registration():
+            await hass.config_entries.async_add(alpha)
+        assert await hass.config_entries.async_unload(alpha.entry_id)
+        device_registry = dr.async_get(hass)
+        (device,) = dr.async_entries_for_config_entry(device_registry, alpha.entry_id)
+        device_registry.async_update_device(device.id, new_identifiers={(DOMAIN, None)})
+        clients["alpha"].get_recent_data.return_value.pop("conduitSerialNumber")
+        registry = er.async_get(hass)
+        original = {row.entity_id: row for row in pump_rows(hass, alpha)}
+        assert len(original) == 46
+        await hass.config_entries.async_setup(alpha.entry_id)
+        assert alpha.state == ConfigEntryState.SETUP_ERROR
+        assert {key: registry.async_get(key) for key in original} == original

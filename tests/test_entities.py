@@ -29,6 +29,7 @@ def coordinator():
     """Provide the coordinator state read by both platforms."""
     return SimpleNamespace(
         last_update_success=True,
+        device_identifiers={(DOMAIN, "test")},
         data={
             DEVICE_PUMP_NAME: "Pump 1",
             DEVICE_PUMP_MODEL: "Test model",
@@ -57,7 +58,7 @@ async def test_platform_metadata(coordinator, device_name):
     entities = await setup_entities(coordinator)
     prefix = "Carelink Pump 1" if device_name else "Carelink"
     expected_device = DeviceInfo(
-        identifiers={("carelink", "TEST123")},
+        identifiers={(DOMAIN, "test")},
         manufacturer="Medtronic",
         model="Test model",
         name=device_name,
