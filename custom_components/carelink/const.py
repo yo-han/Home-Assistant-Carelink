@@ -188,7 +188,7 @@ SENSORS = (
         key=SENSOR_KEY_LASTSG_TREND,
         has_entity_name=True,
         translation_key=SENSOR_KEY_LASTSG_TREND,
-        icon="mdi:chart-line",
+        icon="mdi:help-circle-outline",
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_SG_DELTA,
