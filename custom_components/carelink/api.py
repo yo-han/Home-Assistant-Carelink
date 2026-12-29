@@ -127,19 +127,49 @@ class CarelinkUnavailable(Exception):
         self.unreachable = unreachable
 
 
+def _http_date(value: str, now: datetime) -> datetime | None:
+    """Accept the three HTTP-date forms in RFC 9110 section 5.6.7."""
+    date = parsedate_to_datetime(value)
+    if date.tzinfo is None:
+        # The asctime form has a space-padded day and no explicit zone.
+        return date.replace(tzinfo=UTC) if date.ctime() == value else None
+    if format_datetime(date, usegmt=True) == value:
+        return date
+
+    # RFC 850 has a two-digit year. Only today and tomorrow are in range.
+    for year in (now.year, now.year + 1):
+        if date.year % 100 != year % 100:
+            continue
+        date = date.replace(year=year)
+        weekday = (
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        )[date.weekday()]
+        _, day, month, _, clock, zone = format_datetime(date, usegmt=True).split()
+        if value == f"{weekday}, {day}-{month}-{year % 100:02d} {clock} {zone}":
+            return date
+    return None
+
+
 def retry_delay(header: str | None, now: datetime) -> int | None:
     """Parse delay seconds or an HTTP date within HA's one-day setup limit."""
     if not header:
         return None
     value = header.strip()
     if value.isascii() and value.isdecimal():
-        if len(value) > 5:
+        value = value.lstrip("0")
+        if not value or len(value) > 5:
             return None
         delay = int(value)
     else:
         try:
-            date = parsedate_to_datetime(value)
-            if date.tzinfo is None or format_datetime(date, usegmt=True) != value:
+            date = _http_date(value, now)
+            if date is None:
                 return None
             delay = math.ceil((date - now).total_seconds())
         except (ValueError, TypeError, OverflowError):
@@ -285,6 +315,7 @@ class CarelinkClient:
         self.__rejected_shared_mtime = None
         # helper token data
         self.__auth_token_validto = None
+        self.__renewal_after: datetime | None = None
         self.__refresh_attempted = False
         self.__token_rejected = False
 
@@ -434,7 +465,7 @@ class CarelinkClient:
                 raise CarelinkUnavailable
             self.__token_rejected = True
             if self.__refresh_attempted:
-                raise CarelinkUnavailable
+                raise CarelinkUnavailable(retry_after=self._renewal_delay())
             if not await self.__refresh_token(self.__session_config, self.__token_data):
                 return None
             # These candidates have no saved renewal to retry on the next poll.
@@ -669,9 +700,21 @@ class CarelinkClient:
             task.add_done_callback(done)
         return await asyncio.shield(task)
 
+    def _renewal_delay(self) -> int | None:
+        """Return the remaining wait for the token endpoint, without a timer."""
+        if self.__renewal_after is None:
+            return None
+        delay = math.ceil((self.__renewal_after - datetime.now(tz=UTC)).total_seconds())
+        if delay > 0:
+            return min(delay, 86400)
+        self.__renewal_after = None
+        return None
+
     async def __refresh_token(self, config, token_data):
         printdbg("__refresh_token")
         self.__refresh_attempted = True
+        if delay := self._renewal_delay():
+            raise CarelinkUnavailable(retry_after=delay)
         token_url = config["token_url"]
 
         user_data = {
@@ -685,7 +728,14 @@ class CarelinkClient:
             headers = {}
             if "mag-identifier" in token_data:
                 headers["mag-identifier"] = token_data["mag-identifier"]
-            response = await self._exchange_grant(token_url, headers, user_data)
+            try:
+                response = await self._exchange_grant(token_url, headers, user_data)
+            except CarelinkUnavailable as error:
+                if error.retry_after is not None:
+                    self.__renewal_after = datetime.now(tz=UTC) + timedelta(
+                        seconds=error.retry_after
+                    )
+                raise
             if response.status_code == 200:
                 response_data = response.json()
                 updated = {
@@ -739,18 +789,14 @@ class CarelinkClient:
                     return True
                 if self.__validation_only or self.__checking_shared:
                     return False
-            except CarelinkUnavailable as error:
-                if (
-                    error.retry_after is not None
-                    or self.__token_rejected
-                    or expires_at <= datetime.now(tz=UTC)
-                ):
+            except CarelinkUnavailable:
+                if self.__token_rejected or expires_at <= datetime.now(tz=UTC):
                     raise
                 printdbg("Token renewal temporarily unavailable")
 
         # Time can cross the expiry boundary while awaiting the renewal request.
         if self.__token_rejected or expires_at <= datetime.now(tz=UTC):
-            raise CarelinkUnavailable
+            raise CarelinkUnavailable(retry_after=self._renewal_delay())
         return True
 
     async def get_recent_data(self):

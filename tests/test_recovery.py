@@ -689,6 +689,90 @@ async def test_proactive_refresh_outage(coordinator, service, token_clock, remai
     assert coordinator.data["last_sg_mgdl"] == 125
 
 
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("setup", [True, False])
+@pytest.mark.parametrize("delay", [120, 900])
+async def test_retry_early_renewal_keeps_polling(
+    coordinator, service, token_clock, status, setup, delay
+):
+    """Only back off the token endpoint while the current session still works."""
+    _, responses, requests = service
+    if not setup:
+        await coordinator.async_refresh()
+        coordinator.uploader.send_recent_data.reset_mock()
+        requests.clear()
+    token_clock(900)
+    good = responses["/token"]
+    responses["/token"] = httpx.Response(status, headers={"Retry-After": str(delay)})
+    if setup:
+        await coordinator.async_config_entry_first_refresh()
+    else:
+        await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+    token_clock(901 - delay)
+    responses["/display/message"]["patientData"]["sgs"][0]["sg"] = 125
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 125
+    assert coordinator.uploader.send_recent_data.await_count == 2
+    assert [path for path, _ in requests].count("/token") == 1
+    token_clock(900 - delay)
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 2
+
+
+@pytest.mark.parametrize("reject", ["immediate", "later", "expired"])
+async def test_retry_renewal_becomes_required(
+    coordinator, service, token_clock, reject
+):
+    """Do not reuse a rejected token or move the provider deadline on every poll."""
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    coordinator.uploader.send_recent_data.reset_mock()
+    requests.clear()
+    token_clock(90)
+    good = responses["/token"]
+    endpoint = "/display/message"
+    data = responses[endpoint]
+    responses["/token"] = httpx.Response(503, headers={"Retry-After": "120"})
+    if reject == "immediate":
+        responses[endpoint] = 401
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success == (reject != "immediate")
+    if (
+        reject == "immediate"
+        and "retry_after" in inspect.signature(UpdateFailed).parameters
+    ):
+        assert coordinator.last_exception.retry_after == 120
+
+    requests.clear()
+    coordinator.uploader.send_recent_data.reset_mock()
+    if reject == "later":
+        responses[endpoint] = 401
+    token_clock(0 if reject == "expired" else 60)
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    if "retry_after" in inspect.signature(UpdateFailed).parameters:
+        assert coordinator.last_exception.retry_after == (
+            30 if reject == "expired" else 90
+        )
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    assert [path for path, _ in requests] == (
+        ["/links/patients", endpoint] if reject == "later" else []
+    )
+    token_clock(-30)
+    responses[endpoint] = data
+    responses["/token"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 1
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+
+
 async def test_proactive_refresh_at_setup(coordinator, service, token_clock):
     _, responses, requests = service
     token_clock(900)
@@ -2165,6 +2249,15 @@ async def test_unexpected_upload_error_is_private(coordinator, caplog):
     ("header", "seconds"),
     [
         ("120", 120),
+        ("000120", 120),
+        ("0" * 5000 + "120", 120),
+        ("Tuesday, 01-Jan-30 00:02:00 GMT", 120),
+        ("Tue Jan  1 00:02:00 2030", 120),
+        ("Tuesday, 01-Jan-30 00:02:00", None),
+        ("Tue Jan 01 00:02:00 2030", None),
+        ("Wed Jan  1 00:02:00 2030", None),
+        ("Monday, 01-Jan-30 00:02:00 GMT", None),
+        ("Tue, 01 Jan 2030 00:02:00 +0000", None),
         (" 030 ", 30),
         ("86400", 86400),
         ("Tue, 01 Jan 2030 00:02:00 GMT", 120),
