@@ -102,6 +102,18 @@ Before each poll the integration checks that the saved link is active. If it dis
 
 **After upgrading**, check that the readings belong to the intended person before resuming automations or uploads. If CareLink cannot verify the person, the integration skips the update and the upload. Check the original account and link in CareLink. Updates resume automatically when the next valid response arrives.
 
+### Upgrading existing CareLink entries
+
+Make a Home Assistant backup before updating. Keep your existing CareLink entries. If you have several, pause their automations until you have checked the sources after the update.
+
+Home Assistant now identifies each sensor by its configuration entry and sensor key. When the saved entry and device match, the update changes only the internal unique ID. Entity IDs, custom names, disabled settings, history and references in dashboards and automations stay in place. An entry that previously had missing sensors gets its own set. New devices belong to a single configuration even if the phone identifier is missing or shared.
+
+After restarting, open **Settings → Devices & services → Carelink**. Check each device against the intended CareLink account and verify the entities selected on your dashboards and in your automations. An earlier collision may already have changed which device an entity belonged to. The update cannot reconstruct that earlier assignment or separate past readings.
+
+- If Home Assistant is waiting for device information, let it retry after CareLink reports the device again.
+- If the log says some legacy entities could not be matched safely, their old IDs stay in the registry and may show as unavailable. Check the live entities on the correct device and select those in affected cards and automations before enabling them again.
+- If setup reports conflicting entity ownership, that entry stays unloaded. Keep affected automations paused. Restore a known good backup or ask for help with the error text only. Avoid editing registry files or sharing login data.
+
 ### Other ways to get login data
 
 Use either method on a computer you trust. Keep the resulting `logindata.json` private. Install the integration in step 2 if needed, then upload the file or enter its values manually in step 3. To use the Token Generator file option instead, copy it into your Home Assistant configuration folder as `carelink_logindata.json`.

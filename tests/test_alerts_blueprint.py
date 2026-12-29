@@ -82,19 +82,6 @@ async def alerts(tmp_path, initial, *, actions=ACTIONS, sources=SOURCES):
             discovery_keys={},
             **extra,
         )
-        # Simulate names chosen by the user, independent of HA's naming scheme.
-        registry = er.async_get(hass)
-        for entity_id, unique_id in (
-            (SOURCES["connection"], "carelink_binary_sensor_conduit_in_range"),
-            (SOURCES["suspension"], f"carelink_{entry.entry_id}_pump_suspended"),
-            (SOURCES["notification"], "carelink_active_notification"),
-            ("binary_sensor.lab_exercise", f"carelink_{entry.entry_id}_temp_target"),
-        ):
-            domain, object_id = entity_id.split(".")
-            registry.async_get_or_create(
-                domain, DOMAIN, unique_id, suggested_object_id=object_id
-            )
-
         calls = []
 
         @callback
@@ -112,6 +99,19 @@ async def alerts(tmp_path, initial, *, actions=ACTIONS, sources=SOURCES):
 
         with patch("custom_components.carelink.create_client", return_value=client):
             await hass.config_entries.async_add(entry)
+            # Rename real registry rows, preserving their entry and device ownership.
+            registry = er.async_get(hass)
+            for entity_id, key in (
+                (SOURCES["connection"], "binary_sensor_conduit_in_range"),
+                (SOURCES["suspension"], "pump_suspended"),
+                (SOURCES["notification"], "active_notification"),
+                ("binary_sensor.lab_exercise", "temp_target"),
+            ):
+                old_id = registry.async_get_entity_id(
+                    entity_id.split(".")[0], DOMAIN, f"carelink_{entry.entry_id}_{key}"
+                )
+                registry.async_update_entity(old_id, new_entity_id=entity_id)
+
             await hass.async_block_till_done()
             assert entry.state == ConfigEntryState.LOADED
             assert all(hass.states.get(key) for key in SOURCES.values())

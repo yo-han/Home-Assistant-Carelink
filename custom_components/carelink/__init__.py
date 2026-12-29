@@ -38,6 +38,7 @@ from .const import (
     NightscoutStatus,
     RefreshStatus,
 )
+from .entity import async_migrate_entity_ids
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone, update_temp_target
 
@@ -129,6 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass, entry, update_interval=timedelta(seconds=config[SCAN_INTERVAL])
         )
         await coordinator.async_config_entry_first_refresh()
+        async_migrate_entity_ids(coordinator)
     except (Exception, CancelledError):
         await _remove_entry(hass, entry)
         raise

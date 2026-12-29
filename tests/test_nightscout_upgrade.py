@@ -41,6 +41,7 @@ async def test_upgrade_waits_for_confirmed_destination(
             "pumpSuspended": False,
         }
     }
+    monkeypatch.setattr(carelink, "async_migrate_entity_ids", MagicMock())
     monkeypatch.setattr(carelink, "create_client", lambda *_: source)
     calls = []
 

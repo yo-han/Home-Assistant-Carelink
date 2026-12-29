@@ -65,6 +65,8 @@ async def test_setup_and_unload(monkeypatch, tmp_path, fail_first_refresh):
     }
     client, uploader, coordinator = AsyncMock(), AsyncMock(), AsyncMock()
     create = MagicMock(return_value=client)
+    migrate = MagicMock()
+    monkeypatch.setattr(carelink, "async_migrate_entity_ids", migrate)
     monkeypatch.setattr(carelink, "CarelinkClient", create)
     monkeypatch.setattr(
         carelink, "NightscoutUploader", MagicMock(return_value=uploader)
@@ -77,6 +79,7 @@ async def test_setup_and_unload(monkeypatch, tmp_path, fail_first_refresh):
         coordinator.async_config_entry_first_refresh.side_effect = TimeoutError
         with pytest.raises(TimeoutError):
             await carelink.async_setup_entry(hass, entry)
+        migrate.assert_not_called()
         hass.config_entries.async_forward_entry_setups.assert_not_awaited()
         assert "sample" not in hass.data.get(carelink.DOMAIN, {})
         client.close.assert_awaited_once()
@@ -84,6 +87,7 @@ async def test_setup_and_unload(monkeypatch, tmp_path, fail_first_refresh):
         return
 
     assert await carelink.async_setup_entry(hass, entry)
+    migrate.assert_called_once_with(coordinator)
     create.assert_called_once_with(
         "refresh",
         "test",
@@ -131,6 +135,7 @@ async def test_setup_transfers_only_validated_credentials_and_removes_private_fi
         target.data = data
 
     hass.config_entries.async_update_entry.side_effect = update
+    monkeypatch.setattr(carelink, "async_migrate_entity_ids", MagicMock())
     coordinator = AsyncMock()
     monkeypatch.setattr(
         carelink, "CarelinkCoordinator", MagicMock(return_value=coordinator)

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @asynccontextmanager
-async def running_blueprint(config_dir: Path, name: str, inputs: dict):
+async def running_blueprint(config_dir: Path, name: str, inputs: dict, *, record=False):
     """Import the actual blueprint and start Home Assistant with no live accounts."""
     path = Path("carelink", f"{name}.yaml")
     relative = Path("blueprints", "automation", path)
@@ -31,6 +31,8 @@ async def running_blueprint(config_dir: Path, name: str, inputs: dict):
             }
         ]
     }
+    if record:
+        config["recorder"] = {"commit_interval": 0}
     (config_dir / "configuration.yaml").write_text(yaml.safe_dump(config))
 
     hass = HomeAssistant(str(config_dir))

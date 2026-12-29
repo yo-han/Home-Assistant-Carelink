@@ -29,6 +29,7 @@ def coordinator():
     """Provide the coordinator state read by both platforms."""
     return SimpleNamespace(
         last_update_success=True,
+        device_identifiers={(DOMAIN, "test")},
         data={
             DEVICE_PUMP_NAME: "Pump 1",
             DEVICE_PUMP_MODEL: "Test model",
@@ -40,6 +41,7 @@ def coordinator():
 async def setup_entities(coordinator, entry_id="test", **config):
     """Collect entities through Home Assistant's platform entry points."""
     entry = SimpleNamespace(entry_id=entry_id, data=config)
+    coordinator.config_entry = entry
     hass = SimpleNamespace(data={DOMAIN: {entry.entry_id: {COORDINATOR: coordinator}}})
     entities = []
     for platform in (sensor, binary_sensor):
@@ -51,12 +53,12 @@ async def setup_entities(coordinator, entry_id="test", **config):
 
 @pytest.mark.parametrize("device_name", ["Pump 1", None])
 async def test_platform_metadata(coordinator, device_name):
-    """Both platforms preserve the existing registry IDs and display names."""
+    """Both platforms scope registry IDs to the entry and preserve display names."""
     coordinator.data[DEVICE_PUMP_NAME] = device_name
     entities = await setup_entities(coordinator)
     prefix = "Carelink Pump 1" if device_name else "Carelink"
     expected_device = DeviceInfo(
-        identifiers={("carelink", "TEST123")},
+        identifiers={(DOMAIN, "test")},
         manufacturer="Medtronic",
         model="Test model",
         name=device_name,
@@ -64,7 +66,7 @@ async def test_platform_metadata(coordinator, device_name):
     assert len(SENSORS) == 38
     assert len(CONNECTIVITY_SENSORS) == 5
     for description in SENSORS + CONNECTIVITY_SENSORS:
-        entity = entities[f"carelink_{description.key}"]
+        entity = entities[f"carelink_test_{description.key}"]
         assert entity.name == f"{prefix} {description.name}"
         assert entity.device_info == expected_device
         assert entity.icon == description.icon
@@ -81,8 +83,8 @@ async def test_platform_metadata(coordinator, device_name):
             assert isinstance(entity, BinarySensorEntity)
             assert entity.entity_category == "diagnostic"
             assert entity.device_class == "connectivity"
-    assert entities["carelink_last_sg_mmol"].native_unit_of_measurement == "mmol/L"
-    assert entities["carelink_last_sg_mgdl"].native_unit_of_measurement == "mg/dL"
+    assert entities["carelink_test_last_sg_mmol"].native_unit_of_measurement == "mmol/L"
+    assert entities["carelink_test_last_sg_mgdl"].native_unit_of_measurement == "mg/dL"
     delayed = entities["carelink_test_reading_delayed"]
     assert delayed.device_info == expected_device
     assert delayed.device_class == "problem"
@@ -108,8 +110,8 @@ async def test_platform_metadata(coordinator, device_name):
 async def test_values_follow_coordinator_updates(coordinator):
     """Zero readings survive updates. Only booleans indicate connectivity."""
     entities = await setup_entities(coordinator)
-    sensor_entity = entities["carelink_active_insulin"]
-    connectivity = entities["carelink_binary_sensor_conduit_in_range"]
+    sensor_entity = entities["carelink_test_active_insulin"]
+    connectivity = entities["carelink_test_binary_sensor_conduit_in_range"]
     before = coordinator.data.copy()
     assert sensor_entity.native_value is None
     assert sensor_entity.extra_state_attributes == {}
@@ -147,9 +149,9 @@ def battery_data():
 async def test_battery_source_changes(coordinator, battery_data):
     """Only confirmed percentage sources participate in battery automations."""
     entities = await setup_entities(coordinator)
-    pump = entities["carelink_pump_battery_level"]
-    phone = entities["carelink_conduit_battery_status"]
-    transmitter = entities["carelink_sensor_battery_level"]
+    pump = entities["carelink_test_pump_battery_level"]
+    phone = entities["carelink_test_conduit_battery_status"]
+    transmitter = entities["carelink_test_sensor_battery_level"]
 
     def check(*, phone_supported, transmitter_supported, **changes):
         coordinator.data = parse_data({**battery_data, **changes}, UTC)
@@ -195,8 +197,8 @@ async def test_battery_source_changes(coordinator, battery_data):
 @pytest.mark.parametrize(
     ("field", "unique_id"),
     [
-        ("conduitBatteryLevel", "carelink_conduit_battery_status"),
-        ("gstBatteryLevel", "carelink_sensor_battery_level"),
+        ("conduitBatteryLevel", "carelink_test_conduit_battery_status"),
+        ("gstBatteryLevel", "carelink_test_sensor_battery_level"),
     ],
 )
 async def test_battery_percentage_readings(coordinator, battery_data, field, unique_id):
@@ -243,10 +245,10 @@ async def test_availability(coordinator, monkeypatch):
     entities = await setup_entities(coordinator)
     diagnostics = {"carelink_test_refresh_status", "carelink_test_nightscout_status"}
     stale_exceptions = diagnostics | {
-        "carelink_last_update_timestamp",
-        "carelink_last_sg_timestamp",
-        "carelink_last_alarm",
-        "carelink_active_notification",
+        "carelink_test_last_update_timestamp",
+        "carelink_test_last_sg_timestamp",
+        "carelink_test_last_alarm",
+        "carelink_test_active_notification",
         "carelink_test_reading_delayed",
     }
 
