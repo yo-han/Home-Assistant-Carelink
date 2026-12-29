@@ -37,7 +37,7 @@ from .const import (
     RefreshStatus,
 )
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
-from .parser import parse_data, resolve_timezone
+from .parser import parse_data, resolve_timezone, update_temp_target
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -217,6 +217,9 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                     _LOGGER.warning(
                         "Nightscout upload failed", exc_info=redacted_exception(error)
                     )
+
+                # Uploads can cross a minute boundary or outlast the target.
+                update_temp_target(data, recent_data)
 
             _LOGGER.debug("Parsed %d CareLink fields", len(data))
             return data

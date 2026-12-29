@@ -338,6 +338,39 @@ async def test_reading_delay_recovery(coordinator, service, monkeypatch):
     assert [path for path, _ in requests].count(endpoint) == 5
 
 
+@pytest.mark.parametrize(("minutes", "expected"), [(3, None), (6, 3)])
+@pytest.mark.parametrize("succeeds", [True, False])
+async def test_temp_target_ages_during_upload(
+    coordinator, service, binary_entities, monkeypatch, minutes, expected, succeeds
+):
+    """Report the time remaining when HA receives the update, even after a timeout."""
+    _, responses, _ = service
+    raw = responses["/display/message"]["patientData"]
+    raw["pumpBannerState"] = [{"type": "TEMP_TARGET", "timeRemaining": minutes}]
+    entity = binary_entities["temp_target"]
+    now = datetime(2024, 1, 15, 12, 2, 59, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+
+    async def upload(*args):
+        nonlocal now
+        now += timedelta(seconds=2)
+        if not succeeds:
+            raise httpx.ReadTimeout("timeout")
+        return const.NightscoutStatus.SUCCESS
+
+    coordinator.uploader.send_recent_data.side_effect = upload
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.nightscout_status == ("success" if succeeds else "failure")
+    state = coordinator.hass.states.get(entity.entity_id)
+    if expected is None:
+        assert state.state == "unknown"
+        assert "time_remaining" not in state.attributes
+    else:
+        assert state.state == "on"
+        assert state.attributes["time_remaining"] == expected
+
+
 async def test_temp_target_recovery(
     coordinator, service, binary_entities, monkeypatch, caplog
 ):
