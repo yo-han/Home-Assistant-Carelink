@@ -30,6 +30,7 @@ from .api import (
     redacted_exception,
     save_login_data,
 )
+from .capabilities import FeatureTracker
 from .const import (
     CLIENT,
     COORDINATOR,
@@ -249,6 +250,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         )
         entry_data = hass.data[DOMAIN][entry.entry_id]
         self.account = entry_data
+        self.features = FeatureTracker()
         self.client = entry_data[CLIENT]
         self.number = number
         self.device_identifiers = None
@@ -343,6 +345,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                 # Uploads can cross a minute boundary or outlast the target.
                 update_temp_target(data, recent_data)
 
+            self.features.observe(data, recent_data)
             _LOGGER.debug("Parsed %d CareLink fields", len(data))
             return data
         except (CarelinkSelectionRequired, CarelinkLinkUnavailable) as error:

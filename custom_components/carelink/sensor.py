@@ -17,6 +17,7 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from . import CarelinkCoordinator, coordinators
+from .capabilities import BATTERIES, FEATURE_SUPPORT, SENSOR_ONLY
 from .const import (
     ALERT_SIGNAL,
     DATA_STALE_AFTER,
@@ -24,14 +25,13 @@ from .const import (
     PEOPLE,
     PERCENT,
     SENSOR_KEY_ACTIVE_NOTIFICATION,
-    SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
     SENSOR_KEY_LAST_ALARM,
     SENSOR_KEY_LAST_ALARM_ATTRS,
     SENSOR_KEY_LASTSG_MGDL,
     SENSOR_KEY_LASTSG_MMOL,
     SENSOR_KEY_LASTSG_TIMESTAMP,
     SENSOR_KEY_LASTSG_TREND,
-    SENSOR_KEY_SENSOR_BATTERY_LEVEL,
+    SENSOR_KEY_PUMP_BATTERY_LEVEL,
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSORS,
     STATUS_SENSORS,
@@ -57,11 +57,6 @@ _TREND_ICONS = {
     "DOWN_TRIPLE": "mdi:chevron-triple-down",
 }
 
-_OPTIONAL_BATTERIES = (
-    SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
-    SENSOR_KEY_SENSOR_BATTERY_LEVEL,
-)
-
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -80,7 +75,7 @@ def _entities(coordinator: CarelinkCoordinator) -> list[SensorEntity]:
             entity_type = CarelinkNotificationEntity
         elif description.key == SENSOR_KEY_LASTSG_TREND:
             entity_type = CarelinkTrendEntity
-        elif description.key in _OPTIONAL_BATTERIES:
+        elif description.key in BATTERIES:
             entity_type = CarelinkBatteryEntity
         else:
             entity_type = CarelinkSensorEntity
@@ -116,6 +111,8 @@ class CarelinkStatusEntity(CarelinkEntity, SensorEntity):
 
 class CarelinkSensorEntity(CarelinkEntity, SensorEntity):
     """A CareLink sensor with optional reading details."""
+
+    _unrecorded_attributes = frozenset({FEATURE_SUPPORT})
 
     @property
     def suggested_object_id(self) -> str | None:
@@ -212,6 +209,12 @@ class CarelinkBatteryEntity(CarelinkSensorEntity):
 
     @property
     def device_class(self) -> SensorDeviceClass | None:
+        if self.entity_description.key == SENSOR_KEY_PUMP_BATTERY_LEVEL:
+            return (
+                None
+                if self.coordinator.data.get(SENSOR_ONLY)
+                else SensorDeviceClass.BATTERY
+            )
         if self.entity_description.key in self.coordinator.data:
             return SensorDeviceClass.BATTERY
         return None

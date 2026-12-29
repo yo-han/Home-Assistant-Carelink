@@ -299,6 +299,10 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
             await hass.async_block_till_done()
         registry = er.async_get(hass)
         old = {row.unique_id: row for row in pump_rows(hass, alpha)}
+        model = old["carelink_medical_device_model_number"]
+        registry.async_update_entity(
+            model.entity_id, name="Keep model", icon="mdi:pump"
+        )
         mgdl = old["carelink_last_sg_mgdl"].entity_id
         assert hass.states.is_state(mgdl, "111")
         await get_instance(hass).async_block_till_done()
@@ -332,11 +336,26 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
         )
         before = {row.entity_id: row.id for row in pump_rows(hass, alpha)}
 
-    clients["alpha"].get_recent_data.return_value = snapshot("alpha", 124)
+    clients["alpha"].get_recent_data.return_value = {
+        **snapshot("alpha", 124),
+        "medicalDeviceFamily": "NGP",
+        "pumpModelNumber": "MMT-1884",
+        "cgmInfo": {"sensorType": "DURABLE"},
+    }
     async with installation(tmp_path, clients, record=True) as hass:
         entry = hass.config_entries.async_get_entry(alpha.entry_id)
         assert verify_pump(hass, entry, 124) == before
         registry = er.async_get(hass)
+        upgraded = registry.async_get(model.entity_id)
+        assert (upgraded.id, upgraded.device_id, upgraded.name, upgraded.icon) == (
+            model.id,
+            model.device_id,
+            "Keep model",
+            "mdi:pump",
+        )
+        support = hass.states.get(model.entity_id).attributes["feature_support"]
+        assert support["sensor_battery_level"] == "supported"
+        assert support["pump_suspended"] == "undetermined"
         renamed = registry.async_get(SOURCES["timestamp"])
         assert renamed.has_entity_name
         assert renamed.translation_key == "last_sg_timestamp"
@@ -353,6 +372,13 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
             history.get_last_state_changes, hass, 10, mgdl
         )
         assert {"111", "124"} <= {row.state for row in states[mgdl]}
+        stored = await recorder.async_add_executor_job(
+            history.get_last_state_changes, hass, 10, model.entity_id
+        )
+        assert "MMT-1884" in {row.state for row in stored[model.entity_id]}
+        assert all(
+            "feature_support" not in row.attributes for row in stored[model.entity_id]
+        )
         events = []
 
         @callback

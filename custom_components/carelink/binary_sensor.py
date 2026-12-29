@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import coordinators
+from .capabilities import RESET_STATUS
 from .const import (
     ALERT_SIGNAL,
     CONNECTIVITY_SENSORS,
@@ -98,6 +99,8 @@ class CarelinkStatusEntity(CarelinkBooleanEntity):
         # A fresh report advances the clock even when its flag is missing.
         self._latest = update
         previous, self._previous = self._previous, current
+        if self.coordinator.data.get(RESET_STATUS):
+            return False
         return previous is not None and previous != current
 
 
