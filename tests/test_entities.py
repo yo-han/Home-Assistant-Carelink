@@ -55,10 +55,9 @@ async def setup_entities(coordinator, entry_id="test", **config):
 
 @pytest.mark.parametrize("device_name", ["Pump 1", None])
 async def test_platform_metadata(coordinator, device_name):
-    """Both platforms scope registry IDs to the entry and preserve display names."""
+    """Both platforms scope registry IDs to the entry and let HA name the device."""
     coordinator.data[DEVICE_PUMP_NAME] = device_name
     entities = await setup_entities(coordinator)
-    prefix = "Carelink Pump 1" if device_name else "Carelink"
     expected_device = DeviceInfo(
         identifiers={(DOMAIN, "test")},
         manufacturer="Medtronic",
@@ -69,7 +68,8 @@ async def test_platform_metadata(coordinator, device_name):
     assert len(CONNECTIVITY_SENSORS) == 5
     for description in SENSORS + CONNECTIVITY_SENSORS:
         entity = entities[f"carelink_test_{description.key}"]
-        assert entity.name == f"{prefix} {description.name}"
+        assert entity.has_entity_name
+        assert entity.translation_key == description.key
         assert entity.device_info == expected_device
         assert entity.icon == description.icon
         assert entity.entity_category == description.entity_category
@@ -107,6 +107,32 @@ async def test_platform_metadata(coordinator, device_name):
     assert target.device_class is None
     assert target.has_entity_name
     assert target.translation_key == "temp_target"
+
+
+async def test_translated_entity_names(coordinator):
+    """Check all shipped languages and both glucose units against the actual entities."""
+    entities = await setup_entities(coordinator)
+    component = Path(sensor.__file__).parent
+    translations = {
+        file.stem: json.loads(file.read_text())["entity"]
+        for file in (component / "translations").glob("*.json")
+    }
+    assert {"de", "en", "fr", "nl", "ru"} <= translations.keys()
+    assert (
+        translations["en"]
+        == json.loads((component / "strings.json").read_text())["entity"]
+    )
+    for names in translations.values():
+        labels = set()
+        for entity in entities.values():
+            platform = "sensor" if isinstance(entity, SensorEntity) else "binary_sensor"
+            description = entity.entity_description
+            assert description.translation_key == description.key
+            label = names[platform][description.key]["name"]
+            assert label.strip() and label not in labels
+            labels.add(label)
+            if entity.device_class == "blood_glucose_concentration":
+                assert entity.native_unit_of_measurement in label
 
 
 async def test_values_follow_coordinator_updates(coordinator):

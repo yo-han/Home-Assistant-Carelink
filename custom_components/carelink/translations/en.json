@@ -119,8 +119,8 @@
       "unknown": "Setup could not finish. Try again or check the Home Assistant logs.",
       "no_active_links": "No active links found. Activate a link in CareLink, then try again.",
       "link_unavailable": "CareLink could not verify the selected link. Restore it in CareLink and try again.",
-      "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination.",
-      "wrong_account": "These credentials do not match the saved CareLink account. Generate login data for the original account and try again."
+      "wrong_account": "These credentials do not match the saved CareLink account. Generate login data for the original account and try again.",
+      "confirm_nightscout": "Enter the exact Nightscout URL and API secret to confirm this destination."
     },
     "abort": {
       "already_configured": "Device is already configured",
@@ -134,6 +134,37 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pump suspended"
+      },
+      "reading_delayed": {
+        "name": "Reading delayed"
+      },
+      "temp_target": {
+        "name": "Temporary target active",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Time remaining (minutes)"
+          }
+        }
+      },
+      "binary_sensor_pump_comm_state": {
+        "name": "Pump connection"
+      },
+      "binary_sensor_sensor_comm_state": {
+        "name": "Sensor connection"
+      },
+      "binary_sensor_conduit_in_range": {
+        "name": "Conduit in range"
+      },
+      "binary_sensor_conduit_pump_in_range": {
+        "name": "Pump in range of conduit"
+      },
+      "binary_sensor_conduit_sensor_in_range": {
+        "name": "Sensor in range of conduit"
+      }
+    },
     "sensor": {
       "refresh_status": {
         "name": "CareLink refresh",
@@ -153,22 +184,120 @@
           "partial_failure": "Partially failed",
           "failure": "Failed"
         }
-      }
-    },
-    "binary_sensor": {
-      "pump_suspended": {
-        "name": "Pump suspended"
       },
-      "reading_delayed": {
-        "name": "Reading delayed"
+      "last_sg_mmol": {
+        "name": "Glucose (mmol/L)"
       },
-      "temp_target": {
-        "name": "Temporary target active",
-        "state_attributes": {
-          "time_remaining": {
-            "name": "Time remaining (minutes)"
-          }
-        }
+      "last_sg_mgdl": {
+        "name": "Glucose (mg/dL)"
+      },
+      "last_sg_timestamp": {
+        "name": "Last glucose update"
+      },
+      "last_update_timestamp": {
+        "name": "Last connection update"
+      },
+      "last_sg_trend": {
+        "name": "Glucose trend"
+      },
+      "last_sg_delta": {
+        "name": "Last glucose change"
+      },
+      "pump_battery_level": {
+        "name": "Pump battery level"
+      },
+      "conduit_battery_status": {
+        "name": "Conduit battery level"
+      },
+      "sensor_battery_level": {
+        "name": "Sensor battery level"
+      },
+      "sensor_duration_hours": {
+        "name": "Sensor duration (hours)"
+      },
+      "time_to_next_calib_hours": {
+        "name": "Time to next calibration"
+      },
+      "sensor_duration_minutes": {
+        "name": "Sensor duration (minutes)"
+      },
+      "reservoir_level": {
+        "name": "Reservoir level"
+      },
+      "reservoir_remaining_units": {
+        "name": "Reservoir units remaining"
+      },
+      "reservoir_amount": {
+        "name": "Reservoir amount"
+      },
+      "active_insulin": {
+        "name": "Active insulin"
+      },
+      "last_alarm": {
+        "name": "Last alarm"
+      },
+      "active_basal_pattern": {
+        "name": "Active basal pattern"
+      },
+      "average_glucose_level_mmol": {
+        "name": "Average glucose level (mmol/L)"
+      },
+      "average_glucose_level_mgdl": {
+        "name": "Average glucose level (mg/dL)"
+      },
+      "below_hypo_limit": {
+        "name": "Time below range"
+      },
+      "above_hyper_limit": {
+        "name": "Time above range"
+      },
+      "time_in_range": {
+        "name": "Time in range"
+      },
+      "max_auto_basal_rate": {
+        "name": "Maximum automatic basal rate"
+      },
+      "sg_below_limit": {
+        "name": "Glucose below limit"
+      },
+      "last_marker_meal": {
+        "name": "Last meal marker"
+      },
+      "active_notification": {
+        "name": "Active notification"
+      },
+      "last_marker_insulin": {
+        "name": "Last insulin marker"
+      },
+      "last_marker_auto_basal_delivery": {
+        "name": "Last automatic basal delivery marker"
+      },
+      "last_marker_auto_mode_status": {
+        "name": "Last Auto Mode status marker"
+      },
+      "last_marker_low_glucose_suspend": {
+        "name": "Last low glucose suspended marker"
+      },
+      "client_timezone": {
+        "name": "Time zone"
+      },
+      "app_model_type": {
+        "name": "App model type"
+      },
+      "medical_device_manufacturer": {
+        "name": "Manufacturer"
+      },
+      "medical_device_model_number": {
+        "name": "Model number"
+      },
+      "medical_device_hardware_revision": {
+        "name": "Hardware revision"
+      },
+      "medical_device_firmware_revision": {
+        "name": "Firmware revision"
+      },
+      "medical_device_system_id": {
+        "name": "System ID"
       }
     }
   },

@@ -151,6 +151,67 @@ async def test_two_entries(tmp_path, clients, caplog, order):
         assert "does not generate unique IDs" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("language", "glucose", "trend"),
+    [
+        ("de", "Glukose", "Glukosetrend"),
+        ("en", "Glucose", "Glucose trend"),
+        ("fr", "Glycémie", "Tendance glycémique"),
+        ("nl", "Glucose", "Glucosetrend"),
+        ("ru", "Глюкоза", "Тенденция изменения глюкозы"),
+    ],
+)
+async def test_device_sections(tmp_path, clients, language, glucose, trend):
+    """Two identically named devices keep distinct SugarTV groups in every language."""
+    diagnostics = {
+        "pump_battery_level",
+        "conduit_battery_status",
+        "sensor_battery_level",
+        "client_timezone",
+        "last_update_timestamp",
+        "app_model_type",
+        "medical_device_manufacturer",
+        "medical_device_model_number",
+        "medical_device_hardware_revision",
+        "medical_device_firmware_revision",
+        "medical_device_system_id",
+        *(sensor.key for sensor in CONNECTIVITY_SENSORS),
+    }
+    async with installation(tmp_path, clients) as hass:
+        await hass.config.async_update(language=language)
+        for person, direction in (("alpha", "UP"), ("beta", "DOWN")):
+            clients[person].get_recent_data.return_value["lastSGTrend"] = direction
+            entry = account(person)
+            await hass.config_entries.async_add(entry)
+            await hass.async_block_till_done()
+            rows = {row.translation_key: row for row in pump_rows(hass, entry)}
+            assert set(rows) == PUMP_KEYS
+            for key, row in rows.items():
+                assert row.has_entity_name and row.original_name
+                assert "Identical Name" not in row.original_name
+                assert row.entity_category == (
+                    "diagnostic" if key in diagnostics else None
+                )
+                assert not row.disabled and not row.hidden
+            assert rows["last_sg_trend"].original_name == trend
+            for key, unit, suffix in (
+                ("last_sg_mgdl", "mg/dL", "last_glucose_level_mg_dl"),
+                ("last_sg_mmol", "mmol/L", "last_glucose_level_mmol"),
+            ):
+                row = rows[key]
+                assert row.original_name == f"{glucose} ({unit})"
+                assert entry.entry_id.lower() not in row.entity_id
+                assert "serial" not in row.entity_id
+                assert row.entity_id.endswith(suffix)
+                prefix = row.entity_id.removesuffix(suffix)
+                assert rows["last_sg_trend"].entity_id == prefix + "last_glucose_trend"
+                assert (
+                    rows["last_sg_timestamp"].entity_id
+                    == prefix + "last_glucose_update"
+                )
+                assert hass.states.is_state(prefix + "last_glucose_trend", direction)
+
+
 def legacy_id(entity):
     """Simulate the previous integration's 43 global and three scoped IDs."""
     key = entity.entity_description.key
@@ -186,8 +247,20 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
         assert hass.states.is_state(mgdl, "111")
         await get_instance(hass).async_block_till_done()
         assert await hass.config_entries.async_unload(alpha.entry_id)
+        # Before translations, the integration supplied a full name on this row.
+        timestamp = registry.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            "carelink_last_sg_timestamp",
+            config_entry=alpha,
+            device_id=old["carelink_last_sg_timestamp"].device_id,
+            has_entity_name=False,
+            translation_key=None,
+            original_name="Carelink Identical Name Last glucose update",
+        )
+        assert timestamp.id == old["carelink_last_sg_timestamp"].id
         registry.async_update_entity(
-            old["carelink_last_sg_timestamp"].entity_id,
+            timestamp.entity_id,
             new_entity_id=SOURCES["timestamp"],
             name="Keep this name",
             icon="mdi:clock-outline",
@@ -209,6 +282,9 @@ async def test_upgrade_one_entry(tmp_path, clients, caplog):
         assert verify_pump(hass, entry, 124) == before
         registry = er.async_get(hass)
         renamed = registry.async_get(SOURCES["timestamp"])
+        assert renamed.has_entity_name
+        assert renamed.translation_key == "last_sg_timestamp"
+        assert renamed.original_name == "Last glucose update"
         assert (renamed.name, renamed.icon) == ("Keep this name", "mdi:clock-outline")
         assert registry.async_get(mgdl).options["sensor"]["display_precision"] == 0
         assert (

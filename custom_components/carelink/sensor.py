@@ -1,6 +1,7 @@
 """Sensor platform for CareLink."""
 
 from datetime import datetime, timedelta
+from hashlib import blake2s
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -26,12 +27,24 @@ from .const import (
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
     SENSOR_KEY_LAST_ALARM,
     SENSOR_KEY_LAST_ALARM_ATTRS,
+    SENSOR_KEY_LASTSG_MGDL,
+    SENSOR_KEY_LASTSG_MMOL,
+    SENSOR_KEY_LASTSG_TIMESTAMP,
+    SENSOR_KEY_LASTSG_TREND,
     SENSOR_KEY_SENSOR_BATTERY_LEVEL,
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSORS,
     STATUS_SENSORS,
 )
 from .entity import CarelinkEntity
+
+# SugarTV finds the trend and reading time by replacing these ID suffixes.
+_GLUCOSE_SUFFIXES = {
+    SENSOR_KEY_LASTSG_MGDL: "last_glucose_level_mg_dl",
+    SENSOR_KEY_LASTSG_MMOL: "last_glucose_level_mmol",
+    SENSOR_KEY_LASTSG_TIMESTAMP: "last_glucose_update",
+    SENSOR_KEY_LASTSG_TREND: "last_glucose_trend",
+}
 
 _OPTIONAL_BATTERIES = (
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
@@ -90,6 +103,16 @@ class CarelinkStatusEntity(CarelinkEntity, SensorEntity):
 
 class CarelinkSensorEntity(CarelinkEntity, SensorEntity):
     """A CareLink sensor with optional reading details."""
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Keep new glucose IDs paired across languages and duplicate device names."""
+        if suffix := _GLUCOSE_SUFFIXES.get(self.entity_description.key):
+            # A trailing _2 from HA would break the card's suffix match.
+            scope = self.coordinator.scope
+            group = blake2s(scope.encode(), digest_size=5).hexdigest()
+            return f"{group}_{suffix}"
+        return super().suggested_object_id
 
     @property
     def native_value(self) -> StateType | datetime:

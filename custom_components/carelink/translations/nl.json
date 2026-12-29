@@ -119,8 +119,8 @@
       "unknown": "De installatie is mislukt. Probeer het opnieuw of controleer de logboeken van Home Assistant.",
       "no_active_links": "Geen actieve koppelingen gevonden. Activeer een koppeling in CareLink en probeer het opnieuw.",
       "link_unavailable": "CareLink kon de gekozen koppeling niet verifiëren. Herstel de koppeling in CareLink en probeer het opnieuw.",
-      "confirm_nightscout": "Vul de exacte Nightscout-URL en het API-geheim in om deze bestemming te bevestigen.",
-      "wrong_account": "Deze inloggegevens komen niet overeen met het opgeslagen CareLink-account. Genereer inloggegevens voor het oorspronkelijke account en probeer het opnieuw."
+      "wrong_account": "Deze inloggegevens komen niet overeen met het opgeslagen CareLink-account. Genereer inloggegevens voor het oorspronkelijke account en probeer het opnieuw.",
+      "confirm_nightscout": "Vul de exacte Nightscout-URL en het API-geheim in om deze bestemming te bevestigen."
     },
     "abort": {
       "already_configured": "Apparaat is al geconfigureerd",
@@ -134,6 +134,37 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pomp gepauzeerd"
+      },
+      "reading_delayed": {
+        "name": "Meting vertraagd"
+      },
+      "temp_target": {
+        "name": "Tijdelijke streefwaarde actief",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Resterende tijd (minuten)"
+          }
+        }
+      },
+      "binary_sensor_pump_comm_state": {
+        "name": "Pompverbinding"
+      },
+      "binary_sensor_sensor_comm_state": {
+        "name": "Sensorverbinding"
+      },
+      "binary_sensor_conduit_in_range": {
+        "name": "Verbindingsapparaat binnen bereik"
+      },
+      "binary_sensor_conduit_pump_in_range": {
+        "name": "Pomp binnen bereik van verbindingsapparaat"
+      },
+      "binary_sensor_conduit_sensor_in_range": {
+        "name": "Sensor binnen bereik van verbindingsapparaat"
+      }
+    },
     "sensor": {
       "refresh_status": {
         "name": "CareLink-verversing",
@@ -153,22 +184,120 @@
           "partial_failure": "Gedeeltelijk mislukt",
           "failure": "Mislukt"
         }
-      }
-    },
-    "binary_sensor": {
-      "pump_suspended": {
-        "name": "Pomp gepauzeerd"
       },
-      "reading_delayed": {
-        "name": "Meting vertraagd"
+      "last_sg_mmol": {
+        "name": "Glucose (mmol/L)"
       },
-      "temp_target": {
-        "name": "Tijdelijke streefwaarde actief",
-        "state_attributes": {
-          "time_remaining": {
-            "name": "Resterende tijd (minuten)"
-          }
-        }
+      "last_sg_mgdl": {
+        "name": "Glucose (mg/dL)"
+      },
+      "last_sg_timestamp": {
+        "name": "Laatste glucosemeting"
+      },
+      "last_update_timestamp": {
+        "name": "Laatste verbindingsupdate"
+      },
+      "last_sg_trend": {
+        "name": "Glucosetrend"
+      },
+      "last_sg_delta": {
+        "name": "Laatste glucoseverandering"
+      },
+      "pump_battery_level": {
+        "name": "Batterijniveau pomp"
+      },
+      "conduit_battery_status": {
+        "name": "Batterijniveau telefoon"
+      },
+      "sensor_battery_level": {
+        "name": "Batterijniveau sensor"
+      },
+      "sensor_duration_hours": {
+        "name": "Sensorduur (uren)"
+      },
+      "time_to_next_calib_hours": {
+        "name": "Tijd tot volgende kalibratie"
+      },
+      "sensor_duration_minutes": {
+        "name": "Sensorduur (minuten)"
+      },
+      "reservoir_level": {
+        "name": "Reservoirniveau"
+      },
+      "reservoir_remaining_units": {
+        "name": "Resterende eenheden in reservoir"
+      },
+      "reservoir_amount": {
+        "name": "Reservoirinhoud"
+      },
+      "active_insulin": {
+        "name": "Actieve insuline"
+      },
+      "last_alarm": {
+        "name": "Laatste alarm"
+      },
+      "active_basal_pattern": {
+        "name": "Actief basaalpatroon"
+      },
+      "average_glucose_level_mmol": {
+        "name": "Gemiddelde glucosewaarde (mmol/L)"
+      },
+      "average_glucose_level_mgdl": {
+        "name": "Gemiddelde glucosewaarde (mg/dL)"
+      },
+      "below_hypo_limit": {
+        "name": "Tijd onder bereik"
+      },
+      "above_hyper_limit": {
+        "name": "Tijd boven bereik"
+      },
+      "time_in_range": {
+        "name": "Tijd binnen bereik"
+      },
+      "max_auto_basal_rate": {
+        "name": "Maximale automatische basaalsnelheid"
+      },
+      "sg_below_limit": {
+        "name": "Glucose onder grenswaarde"
+      },
+      "last_marker_meal": {
+        "name": "Laatste maaltijdmarkering"
+      },
+      "active_notification": {
+        "name": "Actieve melding"
+      },
+      "last_marker_insulin": {
+        "name": "Laatste insulinemarkering"
+      },
+      "last_marker_auto_basal_delivery": {
+        "name": "Laatste markering voor automatische basaalafgifte"
+      },
+      "last_marker_auto_mode_status": {
+        "name": "Laatste statusmarkering voor automatische modus"
+      },
+      "last_marker_low_glucose_suspend": {
+        "name": "Laatste onderbreking bij lage glucose"
+      },
+      "client_timezone": {
+        "name": "Tijdzone"
+      },
+      "app_model_type": {
+        "name": "App-type"
+      },
+      "medical_device_manufacturer": {
+        "name": "Fabrikant"
+      },
+      "medical_device_model_number": {
+        "name": "Modelnummer"
+      },
+      "medical_device_hardware_revision": {
+        "name": "Hardwareversie"
+      },
+      "medical_device_firmware_revision": {
+        "name": "Firmwareversie"
+      },
+      "medical_device_system_id": {
+        "name": "Systeem-ID"
       }
     }
   },

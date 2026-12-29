@@ -274,7 +274,7 @@ The sensor adapts [@ultrasecreth's proposal in #158](https://github.com/yo-han/H
 Use the optional **CareLink status changes and notifications** blueprint with Home Assistant 2024.12 or later and a version of CareLink that includes the notification trigger.
 
 1. Go to **Settings → Automations & scenes → Blueprints → Import blueprint**. Paste the [blueprint URL](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/blueprints/automation/carelink/alerts.yaml), select **Preview**, then **Import blueprint**.
-2. Select a connection or range sensor, **Pump suspended** and **Active Notification** from the same CareLink device. Mixing devices prevents the automation from running.
+2. Select a connection or range sensor, **Pump suspended** and **Active notification** from the same CareLink device. Mixing devices prevents the automation from running.
 3. Add actions for any of the five changes and save. All actions start empty. For a local alert, add **Persistent notification: Create** under **Connection lost** and enter `{{ alert_message }}` as the message. The built-in text omits names, readings, identifiers and alarm details.
 
 **Connection lost**, **Connection restored**, **Pump suspended** and **Pump resumed** require a direct change between `on` and `off`. Startup, reload and transitions through `unknown` or `unavailable` stay silent.
@@ -285,13 +285,17 @@ The blueprint uses normal polling (every 60 seconds by default). Changes appear 
 
 ## Dashboard card
 
-To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.
+Home Assistant groups readings under **Sensors**. Enable **Diagnostic** in the device section to also show connection details, battery levels and device information. The labels follow the Home Assistant system language. Existing entity IDs and custom names stay the same.
+
+For [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card), select **Glucose (mg/dL)** or **Glucose (mmol/L)**. The card finds **Glucose trend** and **Last glucose update** from the same device using their matching entity IDs. Select **Active insulin** for `insulin_value` to show it above the reading.
+
+If you changed the IDs or Home Assistant added a number such as `_2` at the end, select the matching trend and reading time explicitly in the card editor. Use the same device for all fields.
 
 ![SugarTV Card in a wide and a tall dashboard slot](https://raw.githubusercontent.com/wiltodelta/homeassistant-sugartv-card/v0.17.1/sugartv-card-layouts.png)
 
 ### Highlight delayed readings
 
-CareLink can stay connected while the same glucose reading keeps coming back. Put **Last glucose update** on your dashboard to see when the measurement was taken. **Last update** shows when the connection last reported data.
+CareLink can stay connected while the same glucose reading keeps coming back. Put **Last glucose update** on your dashboard to see when the measurement was taken. **Last connection update** under **Diagnostic** shows when the connection last reported data.
 
 The **Reading delayed** problem sensor turns on when the latest valid measurement is **at least 15 minutes old** by default. Change the threshold for each entry under **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Choose a whole number from 1 to 1440 minutes.
 

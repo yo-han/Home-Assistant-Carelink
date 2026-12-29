@@ -153,6 +153,120 @@
           "partial_failure": "Teilweise fehlgeschlagen",
           "failure": "Fehlgeschlagen"
         }
+      },
+      "last_sg_mmol": {
+        "name": "Glukose (mmol/L)"
+      },
+      "last_sg_mgdl": {
+        "name": "Glukose (mg/dL)"
+      },
+      "last_sg_timestamp": {
+        "name": "Letzte Glukosemessung"
+      },
+      "last_update_timestamp": {
+        "name": "Letzte Verbindungsaktualisierung"
+      },
+      "last_sg_trend": {
+        "name": "Glukosetrend"
+      },
+      "last_sg_delta": {
+        "name": "Letzte Glukoseänderung"
+      },
+      "pump_battery_level": {
+        "name": "Batteriestand der Pumpe"
+      },
+      "conduit_battery_status": {
+        "name": "Akkustand des Smartphones"
+      },
+      "sensor_battery_level": {
+        "name": "Batteriestand des Sensors"
+      },
+      "sensor_duration_hours": {
+        "name": "Sensorlaufzeit (Stunden)"
+      },
+      "time_to_next_calib_hours": {
+        "name": "Zeit bis zur nächsten Kalibrierung"
+      },
+      "sensor_duration_minutes": {
+        "name": "Sensorlaufzeit (Minuten)"
+      },
+      "reservoir_level": {
+        "name": "Füllstand des Reservoirs"
+      },
+      "reservoir_remaining_units": {
+        "name": "Verbleibende Einheiten im Reservoir"
+      },
+      "reservoir_amount": {
+        "name": "Reservoirinhalt"
+      },
+      "active_insulin": {
+        "name": "Aktives Insulin"
+      },
+      "last_alarm": {
+        "name": "Letzter Alarm"
+      },
+      "active_basal_pattern": {
+        "name": "Aktives Basalprofil"
+      },
+      "average_glucose_level_mmol": {
+        "name": "Mittlerer Glukosewert (mmol/L)"
+      },
+      "average_glucose_level_mgdl": {
+        "name": "Mittlerer Glukosewert (mg/dL)"
+      },
+      "below_hypo_limit": {
+        "name": "Zeit unterhalb des Zielbereichs"
+      },
+      "above_hyper_limit": {
+        "name": "Zeit oberhalb des Zielbereichs"
+      },
+      "time_in_range": {
+        "name": "Zeit im Zielbereich"
+      },
+      "max_auto_basal_rate": {
+        "name": "Maximale automatische Basalrate"
+      },
+      "sg_below_limit": {
+        "name": "Glukose unter dem Grenzwert"
+      },
+      "last_marker_meal": {
+        "name": "Letzte Mahlzeitenmarkierung"
+      },
+      "active_notification": {
+        "name": "Aktive Benachrichtigung"
+      },
+      "last_marker_insulin": {
+        "name": "Letzte Insulinmarkierung"
+      },
+      "last_marker_auto_basal_delivery": {
+        "name": "Letzte Markierung der automatischen Basalabgabe"
+      },
+      "last_marker_auto_mode_status": {
+        "name": "Letzte Statusmarkierung des Automodus"
+      },
+      "last_marker_low_glucose_suspend": {
+        "name": "Letzte Unterbrechung bei niedrigem Glukosewert"
+      },
+      "client_timezone": {
+        "name": "Zeitzone"
+      },
+      "app_model_type": {
+        "name": "App-Typ"
+      },
+      "medical_device_manufacturer": {
+        "name": "Hersteller"
+      },
+      "medical_device_model_number": {
+        "name": "Modellnummer"
+      },
+      "medical_device_hardware_revision": {
+        "name": "Hardwareversion"
+      },
+      "medical_device_firmware_revision": {
+        "name": "Firmwareversion"
+      },
+      "medical_device_system_id": {
+        "name": "System-ID"
       }
     },
     "binary_sensor": {
@@ -169,6 +283,21 @@
             "name": "Verbleibende Zeit (Minuten)"
           }
         }
+      },
+      "binary_sensor_pump_comm_state": {
+        "name": "Pumpenverbindung"
+      },
+      "binary_sensor_sensor_comm_state": {
+        "name": "Sensorverbindung"
+      },
+      "binary_sensor_conduit_in_range": {
+        "name": "Verbindungsgerät in Reichweite"
+      },
+      "binary_sensor_conduit_pump_in_range": {
+        "name": "Pumpe in Reichweite des Verbindungsgeräts"
+      },
+      "binary_sensor_conduit_sensor_in_range": {
+        "name": "Sensor in Reichweite des Verbindungsgeräts"
       }
     }
   },

@@ -119,8 +119,8 @@
       "unknown": "Настройка не завершена. Повторите попытку или проверьте журналы Home Assistant.",
       "no_active_links": "Нет активных связей. Активируйте связь в CareLink и повторите попытку.",
       "link_unavailable": "CareLink не удалось проверить выбранную связь. Восстановите её в CareLink и повторите попытку.",
-      "confirm_nightscout": "Для подтверждения укажите точный URL Nightscout и секретный ключ API.",
-      "wrong_account": "Данные для входа не соответствуют сохранённой учётной записи CareLink. Создайте данные для исходной учётной записи и повторите попытку."
+      "wrong_account": "Данные для входа не соответствуют сохранённой учётной записи CareLink. Создайте данные для исходной учётной записи и повторите попытку.",
+      "confirm_nightscout": "Для подтверждения укажите точный URL Nightscout и секретный ключ API."
     },
     "abort": {
       "already_configured": "Устройство уже настроено",
@@ -134,6 +134,37 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Подача инсулина приостановлена"
+      },
+      "reading_delayed": {
+        "name": "Задержка измерения"
+      },
+      "temp_target": {
+        "name": "Временная цель активна",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Оставшееся время (минуты)"
+          }
+        }
+      },
+      "binary_sensor_pump_comm_state": {
+        "name": "Связь с помпой"
+      },
+      "binary_sensor_sensor_comm_state": {
+        "name": "Связь с сенсором"
+      },
+      "binary_sensor_conduit_in_range": {
+        "name": "Устройство связи в зоне действия"
+      },
+      "binary_sensor_conduit_pump_in_range": {
+        "name": "Помпа в зоне действия устройства связи"
+      },
+      "binary_sensor_conduit_sensor_in_range": {
+        "name": "Сенсор в зоне действия устройства связи"
+      }
+    },
     "sensor": {
       "refresh_status": {
         "name": "Обновление CareLink",
@@ -153,22 +184,120 @@
           "partial_failure": "Частичный сбой",
           "failure": "Сбой"
         }
-      }
-    },
-    "binary_sensor": {
-      "pump_suspended": {
-        "name": "Подача инсулина приостановлена"
       },
-      "reading_delayed": {
-        "name": "Задержка измерения"
+      "last_sg_mmol": {
+        "name": "Глюкоза (mmol/L)"
       },
-      "temp_target": {
-        "name": "Временная цель активна",
-        "state_attributes": {
-          "time_remaining": {
-            "name": "Оставшееся время (минуты)"
-          }
-        }
+      "last_sg_mgdl": {
+        "name": "Глюкоза (mg/dL)"
+      },
+      "last_sg_timestamp": {
+        "name": "Время последнего измерения глюкозы"
+      },
+      "last_update_timestamp": {
+        "name": "Последнее обновление соединения"
+      },
+      "last_sg_trend": {
+        "name": "Тенденция изменения глюкозы"
+      },
+      "last_sg_delta": {
+        "name": "Последнее изменение глюкозы"
+      },
+      "pump_battery_level": {
+        "name": "Заряд батареи помпы"
+      },
+      "conduit_battery_status": {
+        "name": "Заряд батареи телефона"
+      },
+      "sensor_battery_level": {
+        "name": "Заряд батареи сенсора"
+      },
+      "sensor_duration_hours": {
+        "name": "Время работы сенсора (часы)"
+      },
+      "time_to_next_calib_hours": {
+        "name": "Время до следующей калибровки"
+      },
+      "sensor_duration_minutes": {
+        "name": "Время работы сенсора (минуты)"
+      },
+      "reservoir_level": {
+        "name": "Уровень заполнения резервуара"
+      },
+      "reservoir_remaining_units": {
+        "name": "Остаток единиц в резервуаре"
+      },
+      "reservoir_amount": {
+        "name": "Количество инсулина в резервуаре"
+      },
+      "active_insulin": {
+        "name": "Активный инсулин"
+      },
+      "last_alarm": {
+        "name": "Последний сигнал тревоги"
+      },
+      "active_basal_pattern": {
+        "name": "Активный базальный профиль"
+      },
+      "average_glucose_level_mmol": {
+        "name": "Средний уровень глюкозы (mmol/L)"
+      },
+      "average_glucose_level_mgdl": {
+        "name": "Средний уровень глюкозы (mg/dL)"
+      },
+      "below_hypo_limit": {
+        "name": "Время ниже целевого диапазона"
+      },
+      "above_hyper_limit": {
+        "name": "Время выше целевого диапазона"
+      },
+      "time_in_range": {
+        "name": "Время в целевом диапазоне"
+      },
+      "max_auto_basal_rate": {
+        "name": "Максимальная автоматическая базальная скорость"
+      },
+      "sg_below_limit": {
+        "name": "Глюкоза ниже порога"
+      },
+      "last_marker_meal": {
+        "name": "Последняя отметка о приёме пищи"
+      },
+      "active_notification": {
+        "name": "Активное уведомление"
+      },
+      "last_marker_insulin": {
+        "name": "Последняя отметка об инсулине"
+      },
+      "last_marker_auto_basal_delivery": {
+        "name": "Последняя отметка об автоматической базальной подаче"
+      },
+      "last_marker_auto_mode_status": {
+        "name": "Последняя отметка о состоянии авторежима"
+      },
+      "last_marker_low_glucose_suspend": {
+        "name": "Последняя приостановка подачи при низком уровне глюкозы"
+      },
+      "client_timezone": {
+        "name": "Часовой пояс"
+      },
+      "app_model_type": {
+        "name": "Тип приложения"
+      },
+      "medical_device_manufacturer": {
+        "name": "Производитель"
+      },
+      "medical_device_model_number": {
+        "name": "Номер модели"
+      },
+      "medical_device_hardware_revision": {
+        "name": "Версия оборудования"
+      },
+      "medical_device_firmware_revision": {
+        "name": "Версия прошивки"
+      },
+      "medical_device_system_id": {
+        "name": "Идентификатор системы"
       }
     }
   },

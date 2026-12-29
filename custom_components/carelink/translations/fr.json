@@ -119,8 +119,8 @@
       "unknown": "La configuration a échoué. Réessayez ou consultez les journaux de Home Assistant.",
       "no_active_links": "Aucun lien actif. Activez un lien dans CareLink, puis réessayez.",
       "link_unavailable": "CareLink n’a pas pu vérifier le lien choisi. Rétablissez-le dans CareLink et réessayez.",
-      "confirm_nightscout": "Saisissez l’URL exacte de Nightscout et le secret de l’API pour confirmer cette destination.",
-      "wrong_account": "Ces identifiants ne correspondent pas au compte CareLink enregistré. Générez des identifiants pour le compte d’origine et réessayez."
+      "wrong_account": "Ces identifiants ne correspondent pas au compte CareLink enregistré. Générez des identifiants pour le compte d’origine et réessayez.",
+      "confirm_nightscout": "Saisissez l’URL exacte de Nightscout et le secret de l’API pour confirmer cette destination."
     },
     "abort": {
       "already_configured": "L'appareil est déjà configuré",
@@ -134,6 +134,37 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pompe suspendue"
+      },
+      "reading_delayed": {
+        "name": "Mesure en retard"
+      },
+      "temp_target": {
+        "name": "Objectif temporaire actif",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Temps restant (minutes)"
+          }
+        }
+      },
+      "binary_sensor_pump_comm_state": {
+        "name": "Connexion de la pompe"
+      },
+      "binary_sensor_sensor_comm_state": {
+        "name": "Connexion du capteur"
+      },
+      "binary_sensor_conduit_in_range": {
+        "name": "Appareil de liaison à portée"
+      },
+      "binary_sensor_conduit_pump_in_range": {
+        "name": "Pompe à portée de l’appareil de liaison"
+      },
+      "binary_sensor_conduit_sensor_in_range": {
+        "name": "Capteur à portée de l’appareil de liaison"
+      }
+    },
     "sensor": {
       "refresh_status": {
         "name": "Actualisation de CareLink",
@@ -153,22 +184,120 @@
           "partial_failure": "Échec partiel",
           "failure": "Échec"
         }
-      }
-    },
-    "binary_sensor": {
-      "pump_suspended": {
-        "name": "Pompe suspendue"
       },
-      "reading_delayed": {
-        "name": "Mesure en retard"
+      "last_sg_mmol": {
+        "name": "Glycémie (mmol/L)"
       },
-      "temp_target": {
-        "name": "Objectif temporaire actif",
-        "state_attributes": {
-          "time_remaining": {
-            "name": "Temps restant (minutes)"
-          }
-        }
+      "last_sg_mgdl": {
+        "name": "Glycémie (mg/dL)"
+      },
+      "last_sg_timestamp": {
+        "name": "Dernière mesure de glycémie"
+      },
+      "last_update_timestamp": {
+        "name": "Dernière mise à jour de la connexion"
+      },
+      "last_sg_trend": {
+        "name": "Tendance glycémique"
+      },
+      "last_sg_delta": {
+        "name": "Dernière variation de glycémie"
+      },
+      "pump_battery_level": {
+        "name": "Niveau de la pile de la pompe"
+      },
+      "conduit_battery_status": {
+        "name": "Niveau de batterie du téléphone"
+      },
+      "sensor_battery_level": {
+        "name": "Niveau de batterie du capteur"
+      },
+      "sensor_duration_hours": {
+        "name": "Durée du capteur (heures)"
+      },
+      "time_to_next_calib_hours": {
+        "name": "Temps avant le prochain étalonnage"
+      },
+      "sensor_duration_minutes": {
+        "name": "Durée du capteur (minutes)"
+      },
+      "reservoir_level": {
+        "name": "Niveau du réservoir"
+      },
+      "reservoir_remaining_units": {
+        "name": "Unités restantes dans le réservoir"
+      },
+      "reservoir_amount": {
+        "name": "Quantité dans le réservoir"
+      },
+      "active_insulin": {
+        "name": "Insuline active"
+      },
+      "last_alarm": {
+        "name": "Dernière alarme"
+      },
+      "active_basal_pattern": {
+        "name": "Schéma basal actif"
+      },
+      "average_glucose_level_mmol": {
+        "name": "Glycémie moyenne (mmol/L)"
+      },
+      "average_glucose_level_mgdl": {
+        "name": "Glycémie moyenne (mg/dL)"
+      },
+      "below_hypo_limit": {
+        "name": "Temps en dessous de la plage cible"
+      },
+      "above_hyper_limit": {
+        "name": "Temps au-dessus de la plage cible"
+      },
+      "time_in_range": {
+        "name": "Temps dans la plage cible"
+      },
+      "max_auto_basal_rate": {
+        "name": "Débit basal automatique maximal"
+      },
+      "sg_below_limit": {
+        "name": "Glycémie sous le seuil"
+      },
+      "last_marker_meal": {
+        "name": "Dernier marqueur de repas"
+      },
+      "active_notification": {
+        "name": "Notification active"
+      },
+      "last_marker_insulin": {
+        "name": "Dernier marqueur d’insuline"
+      },
+      "last_marker_auto_basal_delivery": {
+        "name": "Dernier marqueur d’administration basale automatique"
+      },
+      "last_marker_auto_mode_status": {
+        "name": "Dernier marqueur d’état du mode automatique"
+      },
+      "last_marker_low_glucose_suspend": {
+        "name": "Dernier arrêt pour glycémie basse"
+      },
+      "client_timezone": {
+        "name": "Fuseau horaire"
+      },
+      "app_model_type": {
+        "name": "Type d’application"
+      },
+      "medical_device_manufacturer": {
+        "name": "Fabricant"
+      },
+      "medical_device_model_number": {
+        "name": "Numéro de modèle"
+      },
+      "medical_device_hardware_revision": {
+        "name": "Version matérielle"
+      },
+      "medical_device_firmware_revision": {
+        "name": "Version du micrologiciel"
+      },
+      "medical_device_system_id": {
+        "name": "Identifiant du système"
       }
     }
   },
