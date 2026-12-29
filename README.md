@@ -4,7 +4,7 @@ See glucose readings, trends and pump data from [Medtronic CareLink](https://car
 
 <!-- ha-marketplace:exclude-start -->
 
-[Installation](#installation) · [Docker and Python](#other-ways-to-get-login-data) · [Nightscout](#nightscout) · [Supported devices](#supported-devices) · [Battery triggers](#battery-triggers) · [Dashboard card](#dashboard-card)
+[Installation](#installation) · [Docker and Python](#other-ways-to-get-login-data) · [Nightscout](#nightscout) · [Supported devices](#supported-devices) · [Connection alerts](#connection-alerts) · [Battery triggers](#battery-triggers) · [Dashboard card](#dashboard-card)
 
 <!-- ha-marketplace:exclude-end -->
 
@@ -139,6 +139,19 @@ Nightscout's `pump` plugin shows the insulin remaining in the reservoir. The `io
 - [Medtronic MiniMed 780G pump](https://www.medtronic-diabetes.co.uk/insulin-pump-therapy/minimed-780g-system)
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
+
+### Connection alerts
+
+Five binary sensors report whether the pump and glucose sensor are communicating and whether the conduit, pump and sensor are in range.
+
+| State | Meaning |
+| --- | --- |
+| `on` | CareLink reports a connection or a device within range. |
+| `off` | CareLink explicitly reports a disconnection or a device out of range. |
+| `unknown` | The update succeeded, but this field was missing, null or not a boolean. |
+| `unavailable` | The update failed, the connection timestamp is missing or the connection data is at least two hours old. |
+
+**Upgrading an automation?** Earlier versions reported missing values as `off`. For confirmed disconnections, use a [State changed trigger](https://www.home-assistant.io/triggers/state/) with `to: "off"`. Leave **From** empty to catch a disconnection after an `unknown` state. A trigger with `from: "on"` would miss that transition. If you also want alerts about missing data, add a separate trigger for `unknown` or `unavailable`.
 
 ### Battery triggers
 

@@ -39,8 +39,10 @@ class CarelinkConnectivityEntity(CarelinkEntity, BinarySensorEntity):
     """A CareLink connectivity sensor."""
 
     @property
-    def is_on(self) -> bool:
-        return self.coordinator.data.get(self.entity_description.key) is True
+    def is_on(self) -> bool | None:
+        """Only explicit booleans confirm the connection state."""
+        value = self.coordinator.data.get(self.entity_description.key)
+        return value if isinstance(value, bool) else None
 
 
 class CarelinkReadingDelayEntity(CarelinkEntity, BinarySensorEntity):

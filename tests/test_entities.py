@@ -89,14 +89,14 @@ async def test_platform_metadata(coordinator, device_name):
 
 
 async def test_values_follow_coordinator_updates(coordinator):
-    """Zero readings and attributes survive updates. Only True means connected."""
+    """Zero readings survive updates. Only booleans indicate connectivity."""
     entities = await setup_entities(coordinator)
     sensor_entity = entities["carelink_active_insulin"]
     connectivity = entities["carelink_binary_sensor_conduit_in_range"]
     before = coordinator.data.copy()
     assert sensor_entity.native_value is None
     assert sensor_entity.extra_state_attributes == {}
-    assert connectivity.is_on is False
+    assert connectivity.is_on is None
     assert coordinator.data == before
 
     coordinator.data = {
@@ -107,9 +107,11 @@ async def test_values_follow_coordinator_updates(coordinator):
     assert sensor_entity.native_value == 0
     assert sensor_entity.extra_state_attributes == {"amount": 0}
     assert connectivity.is_on is True
-    for value in (False, None, 1, "true"):
+    coordinator.data["binary_sensor_conduit_in_range"] = False
+    assert connectivity.is_on is False
+    for value in (None, 0, 1, "false", "true", [], {}):
         coordinator.data["binary_sensor_conduit_in_range"] = value
-        assert connectivity.is_on is False
+        assert connectivity.is_on is None
 
 
 @pytest.fixture
