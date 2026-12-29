@@ -11,7 +11,10 @@ import aiofiles
 import httpx
 import pytest
 
-from custom_components.carelink.nightscout_uploader import NightscoutUploader
+from custom_components.carelink.nightscout_uploader import (
+    NightscoutUploader,
+    nightscout_needs_confirmation,
+)
 
 
 def _marker(kind, timestamp, **values):
@@ -39,26 +42,30 @@ class TestNightscoutUploaderInit:
         assert mock_nightscout_uploader is not None
         assert mock_nightscout_uploader._async_client is None
 
-    def test_init_url_normalization(self):
-        """Test host normalization and trailing slash removal."""
-        uploader = NightscoutUploader(
-            nightscout_url="HTTPS://NIGHTSCOUT.EXAMPLE.COM/",
-            nightscout_secret="secret",
-        )
-        # Host should be lowercased and trailing slash removed
-        assert (
-            str(uploader._NightscoutUploader__nightscout_url)
-            == "https://nightscout.example.com"
-        )
-
-    @pytest.mark.parametrize("base_path", ["", "/Family", "/family", "/Prefix/GroupA"])
+    @pytest.mark.parametrize(
+        ("base_path", "expected_path", "pause"),
+        [
+            ("", "", False),
+            ("/Family", "/Family", True),
+            ("/family", "/family", False),
+            ("/Prefix/GroupA", "/Prefix/GroupA", True),
+            ("/group//.", "/group/", False),
+            ("/Group//.", "/Group/", True),
+            ("/group/%2F", "/group/%2F", True),
+        ],
+    )
     async def test_api_secret_on_connection_and_uploads(
-        self, mock_recent_data, base_path
+        self, mock_recent_data, base_path, expected_path, pause
     ):
         """Nightscout 14.2+ accepts the lowercase SHA-512 hex digest of the UTF-8 secret."""
-        uploader = NightscoutUploader(
-            f"https://EXAMPLE.invalid{base_path}/", "example-nightscout-café"
+        url = f"HTTPS://EXAMPLE.invalid{base_path}/"
+        assert (
+            nightscout_needs_confirmation(
+                {"nightscout_url": url, "nightscout_api": "example-nightscout-café"}
+            )
+            is pause
         )
+        uploader = NightscoutUploader(url, "example-nightscout-café")
         expected = (
             "59bf70ea4ddfd7a1bbfea481489239be1f98630c176fbb934190b4093a944776"
             "7e9d7d055496e6830b4f6d2c4b99701ed0fbf7f663d922a8afbe5af72725f2df"
@@ -87,13 +94,14 @@ class TestNightscoutUploaderInit:
             assert await uploader.reachServer()
             await uploader.send_recent_data(data, UTC)
 
-        assert {(r.method, r.url.path) for r in requests} == {
-            ("GET", f"{base_path}/api/v1/devicestatus.json"),
-            ("POST", f"{base_path}/api/v1/devicestatus"),
-            ("POST", f"{base_path}/api/v1/entries"),
-            ("POST", f"{base_path}/api/v1/treatments"),
+        assert {(r.method, r.url.raw_path.decode("ascii")) for r in requests} == {
+            ("GET", f"{expected_path}/api/v1/devicestatus.json"),
+            ("POST", f"{expected_path}/api/v1/devicestatus"),
+            ("POST", f"{expected_path}/api/v1/entries"),
+            ("POST", f"{expected_path}/api/v1/treatments"),
         }
         for request in requests:
+            assert request.url.host == "example.invalid"
             assert request.headers["API-SECRET"] == expected
             if request.method == "POST":
                 assert request.headers["Content-Type"] == "application/json"
