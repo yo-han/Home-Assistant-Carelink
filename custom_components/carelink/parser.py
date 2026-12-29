@@ -250,24 +250,38 @@ def _active_insulin(insulin: dict | None, timezone: ZoneInfo) -> dict:
     return data
 
 
-def get_active_notification(last_alarm: dict, notifications: dict) -> dict | None:
-    """Match the alarm against CareLink's cleared notifications."""
+def _notification_active(last_alarm: dict, notifications: dict) -> bool | None:
+    """Distinguish a confirmed active alarm from the sensor's legacy fallback."""
     try:
         cleared = notifications["clearedNotifications"]
         if not cleared:
-            return None
+            return False
+        active = True
         for entry in sorted(
             cleared,
             key=lambda item: convert_date_to_isodate(item["dateTime"]),
             reverse=True,
         ):
-            if last_alarm["GUID"] == entry["referenceGUID"]:
-                return None
+            reference = entry["referenceGUID"]
+            if last_alarm["GUID"] == reference:
+                return False
+            if not isinstance(reference, str) or not reference.strip():
+                active = None
     except Exception as error:
         _LOGGER.error(
             "Cannot parse the active notification", exc_info=redacted_exception(error)
         )
-    return last_alarm
+        return None
+    return active
+
+
+def get_active_notification(last_alarm: dict, notifications: dict) -> dict | None:
+    """Preserve the existing alarm fallback on incomplete histories."""
+    return (
+        last_alarm
+        if _notification_active(last_alarm, notifications) is not False
+        else None
+    )
 
 
 def _alarm_message(fault_id: int | str | None) -> str:
@@ -300,7 +314,12 @@ def _alarms(raw: dict, timezone: ZoneInfo) -> dict:
     }
     data[const.SENSOR_KEY_LAST_ALARM] = timestamp
     data[const.SENSOR_KEY_LAST_ALARM_ATTRS] = attributes
-    if get_active_notification(attributes, raw["notificationHistory"]):
+    history = raw.get("notificationHistory")
+    active = _notification_active(attributes, history)
+    # An empty history hides the legacy entity but cannot prove a clear.
+    if isinstance(history, dict) and history.get("clearedNotifications"):
+        data[const.NOTIFICATION_ACTIVE] = active
+    if active is not False:
         data[const.SENSOR_KEY_ACTIVE_NOTIFICATION] = timestamp
         data[const.SENSOR_KEY_ACTIVE_NOTIFICATION_ATTRS] = attributes
     return data

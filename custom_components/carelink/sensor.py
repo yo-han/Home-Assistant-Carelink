@@ -1,6 +1,6 @@
 """Sensor platform for CareLink."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -9,16 +9,25 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
 from .const import (
+    ALERT_SIGNAL,
     COORDINATOR,
+    DATA_STALE_AFTER,
     DOMAIN,
+    NOTIFICATION_ACTIVE,
     PERCENT,
+    SENSOR_KEY_ACTIVE_NOTIFICATION,
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
+    SENSOR_KEY_LAST_ALARM,
+    SENSOR_KEY_LAST_ALARM_ATTRS,
     SENSOR_KEY_SENSOR_BATTERY_LEVEL,
+    SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSORS,
 )
 from .entity import CarelinkEntity
@@ -36,12 +45,16 @@ async def async_setup_entry(
 ) -> None:
     """Set up CareLink sensors."""
     coordinator = hass.data[DOMAIN][entry.entry_id][COORDINATOR]
-    async_add_entities(
-        CarelinkBatteryEntity(coordinator, description)
-        if description.key in _OPTIONAL_BATTERIES
-        else CarelinkSensorEntity(coordinator, description)
-        for description in SENSORS
-    )
+    entities = []
+    for description in SENSORS:
+        if description.key == SENSOR_KEY_ACTIVE_NOTIFICATION:
+            entity_type = CarelinkNotificationEntity
+        elif description.key in _OPTIONAL_BATTERIES:
+            entity_type = CarelinkBatteryEntity
+        else:
+            entity_type = CarelinkSensorEntity
+        entities.append(entity_type(coordinator, description))
+    async_add_entities(entities)
 
 
 class CarelinkSensorEntity(CarelinkEntity, SensorEntity):
@@ -56,6 +69,59 @@ class CarelinkSensorEntity(CarelinkEntity, SensorEntity):
         return self.coordinator.data.get(
             f"{self.entity_description.key}_attributes", {}
         )
+
+
+class CarelinkNotificationEntity(CarelinkSensorEntity):
+    """Keep the last observed alarm across clears and temporary outages."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._last_update: datetime | None = None
+        self._last_alarm: datetime | None = None
+        self._alarm_guids: set[str] = set()
+        # The first snapshot on startup or reload is a baseline.
+        self._new_notification()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        super()._handle_coordinator_update()
+        if self.available and self._new_notification():
+            # Only the selected sensor's trigger listens. No alarm data is sent.
+            async_dispatcher_send(
+                self.hass, ALERT_SIGNAL.format("notification", self.entity_id)
+            )
+
+    def _new_notification(self) -> bool:
+        data = self.coordinator.data
+        update = data.get(SENSOR_KEY_UPDATE_TIMESTAMP)
+        now = dt_util.utcnow()
+        if update is None or not timedelta(0) <= now - update < DATA_STALE_AFTER:
+            return False
+        if self._last_update is not None and update < self._last_update:
+            return False
+
+        initial = self._last_update is None
+        self._last_update = update
+        timestamp = data.get(SENSOR_KEY_LAST_ALARM)
+        guid = data.get(SENSOR_KEY_LAST_ALARM_ATTRS, {}).get("GUID")
+        if (
+            data.get(NOTIFICATION_ACTIVE) is None
+            or timestamp is None
+            or not timedelta(0) <= now - timestamp < DATA_STALE_AFTER
+            or not isinstance(guid, str)
+            or not guid.strip()
+            or (self._last_alarm is not None and timestamp < self._last_alarm)
+        ):
+            return False
+
+        # Retain only the newest timestamp. Several occurrences can share it.
+        seen = guid in self._alarm_guids
+        if self._last_alarm != timestamp:
+            self._last_alarm = timestamp
+            self._alarm_guids.clear()
+        # A cleared occurrence must not fire if it reappears in an older history.
+        self._alarm_guids.add(guid)
+        return not initial and not seen and data[NOTIFICATION_ACTIVE]
 
 
 class CarelinkBatteryEntity(CarelinkSensorEntity):

@@ -1,6 +1,7 @@
-"""Automation trigger for the optional CareLink readings blueprint."""
+"""Automation trigger for the optional CareLink blueprints."""
 
 from asyncio import Handle
+from collections.abc import Callable
 from datetime import datetime
 
 import voluptuous as vol
@@ -21,14 +22,16 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import ALERT_SIGNAL, DOMAIN
 
-TRIGGER_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
+READINGS_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
     {
         vol.Required(CONF_PLATFORM): DOMAIN,
         vol.Required(CONF_TYPE): "readings",
@@ -36,6 +39,16 @@ TRIGGER_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
         vol.Required("delay"): cv.entity_domain("binary_sensor"),
     }
 )
+ALERTS_SCHEMA = cv.TRIGGER_BASE_SCHEMA.extend(
+    {
+        vol.Required(CONF_PLATFORM): DOMAIN,
+        vol.Required(CONF_TYPE): "alerts",
+        vol.Required("connection"): cv.entity_domain("binary_sensor"),
+        vol.Required("suspension"): cv.entity_domain("binary_sensor"),
+        vol.Required("notification"): cv.entity_domain("sensor"),
+    }
+)
+TRIGGER_SCHEMA = vol.Any(READINGS_SCHEMA, ALERTS_SCHEMA)
 
 
 async def async_attach_trigger(
@@ -44,18 +57,12 @@ async def async_attach_trigger(
     action: TriggerActionType,
     trigger_info: TriggerInfo,
 ) -> CALLBACK_TYPE:
-    """Track the newest measurement and the interruption only while attached."""
-    timestamp_id = config["timestamp"]
-    delay_id = config["delay"]
+    """Listen only while the user has the automation enabled."""
     job = HassJob(action)
-    latest: datetime | None = None
-    delayed = False
-    snapshot = True
-    pending: Handle | None = None
 
     @callback
-    def fire(change: str, context: Context) -> None:
-        # Keep source states, names and measurements out of trigger payloads.
+    def fire(change: str, context: Context | None) -> None:
+        # Only pass the change, never the source states or alarm attributes.
         trigger = {
             **trigger_info["trigger_data"],
             "platform": DOMAIN,
@@ -63,6 +70,81 @@ async def async_attach_trigger(
             "description": f"CareLink {change}",
         }
         hass.async_run_hass_job(job, {"trigger": trigger}, context)
+
+    if config[CONF_TYPE] == "readings":
+        return _attach_readings(hass, config, fire)
+    return _attach_alerts(hass, config, fire)
+
+
+def _attach_alerts(
+    hass: HomeAssistant,
+    config: ConfigType,
+    fire: Callable[[str, Context | None], None],
+) -> CALLBACK_TYPE:
+    """Route confirmed changes from the selected device."""
+    connection = config["connection"]
+    suspension = config["suspension"]
+    notification = config["notification"]
+    registry = er.async_get(hass)
+
+    @callback
+    def fire_if_same_device(change: str, context: Context | None = None) -> None:
+        # Resolve at event time because the devices may still be loading at startup.
+        source = registry.async_get(connection)
+        if not source or not source.device_id or source.platform != DOMAIN:
+            return
+        for entity_id in (suspension, notification):
+            entity = registry.async_get(entity_id)
+            if (
+                not entity
+                or entity.platform != DOMAIN
+                or entity.device_id != source.device_id
+            ):
+                return
+
+        fire(change, context)
+
+    @callback
+    def connection_changed(connected: bool) -> None:
+        fire_if_same_device("restored" if connected else "lost")
+
+    @callback
+    def suspension_changed(suspended: bool) -> None:
+        fire_if_same_device("suspended" if suspended else "resumed")
+
+    @callback
+    def notify() -> None:
+        fire_if_same_device("notification")
+
+    subscriptions = [
+        async_dispatcher_connect(hass, ALERT_SIGNAL.format(kind, config[kind]), handler)
+        for kind, handler in (
+            ("connection", connection_changed),
+            ("suspension", suspension_changed),
+            ("notification", notify),
+        )
+    ]
+
+    @callback
+    def detach() -> None:
+        for unsubscribe in subscriptions:
+            unsubscribe()
+
+    return detach
+
+
+def _attach_readings(
+    hass: HomeAssistant,
+    config: ConfigType,
+    fire: Callable[[str, Context | None], None],
+) -> CALLBACK_TYPE:
+    """Track the newest measurement and the interruption only while attached."""
+    timestamp_id = config["timestamp"]
+    delay_id = config["delay"]
+    latest: datetime | None = None
+    delayed = False
+    snapshot = True
+    pending: Handle | None = None
 
     @callback
     def evaluate(context: Context | None = None) -> None:

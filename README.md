@@ -187,6 +187,20 @@ Each poll subtracts elapsed time since `lastConduitDateTime` in UTC. Repeated re
 
 The sensor adapts [@ultrasecreth's proposal in #158](https://github.com/yo-han/Home-Assistant-Carelink/pull/158). It interprets `timeRemaining` as minutes, following [Pumpkin's 780G mapping](https://github.com/biscuitj/pumpkin/blob/cb43232f71526755af8af57cf2b7f0410b13d572/bridge/src/carelink-data.js#L251-L253) and the [CareLink desktop client](https://github.com/paul1956/CareLink/blob/757b39bafbf734b89b44c1e6b2f8c51300852806/src/CareLink/Helpers/Form1Helpers/Form1UpdateHelpers.vb#L997-L1009).
 
+## Automate status changes and notifications
+
+Use the optional **CareLink status changes and notifications** blueprint with Home Assistant 2024.12 or later and a version of CareLink that includes the notification trigger.
+
+1. Go to **Settings → Automations & scenes → Blueprints → Import blueprint**. Paste the [blueprint URL](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/blueprints/automation/carelink/alerts.yaml), select **Preview**, then **Import blueprint**.
+2. Select a connection or range sensor, **Pump suspended** and **Active Notification** from the same CareLink device. Mixing devices prevents the automation from running.
+3. Add actions for any of the five changes and save. All actions start empty. For a local alert, add **Persistent notification: Create** under **Connection lost** and enter `{{ alert_message }}` as the message. The built-in text omits names, readings, identifiers and alarm details.
+
+**Connection lost**, **Connection restored**, **Pump suspended** and **Pump resumed** require a direct change between `on` and `off`. Startup, reload and transitions through `unknown` or `unavailable` stay silent.
+
+**New active notification** runs once for each distinct occurrence that CareLink confirms. A new occurrence of the same type counts. Clearing an alarm or receiving it again after a failed poll stays silent. The first fresh update after setup or reload sets a baseline. The integration ignores older responses, future timestamps and data at least two hours old. It remembers the latest alarm in memory and leaves Home Assistant history and trace settings unchanged.
+
+The blueprint uses normal polling (every 60 seconds by default). Changes appear after CareLink reports them and the next poll succeeds. Changes that start and end between polls can be missed.
+
 ## Dashboard card
 
 To show the reading on a dashboard, [SugarTV Card](https://github.com/wiltodelta/homeassistant-sugartv-card) works with this integration out of the box. Pick the `Last glucose level` sensor (mg/dl or mmol) in the card editor, and it finds the matching `Last glucose trend` entity by itself. Point `insulin_value` at the `Active insulin` sensor to show the pump's active insulin above the reading.
