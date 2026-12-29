@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
+    BinarySensorEntityDescription,
 )
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -12,8 +13,6 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.helpers.entity import EntityCategory
 
-UNAVAILABLE = None
-
 DOMAIN = "carelink"
 INTEGRATION_NAME = "Carelink"
 CLIENT = "carelink_client"
@@ -21,10 +20,7 @@ COORDINATOR = "coordinator"
 UPLOADER = "nightscout_uploader"
 SCAN_INTERVAL = "scan_interval"
 
-# Hours after which data is considered stale and sensors become unavailable
-DATA_STALE_TIMEOUT_HOURS = 2
-# Cached timedelta to avoid recreating on every availability check
-DATA_STALE_TIMEDELTA = timedelta(hours=DATA_STALE_TIMEOUT_HOURS)
+DATA_STALE_AFTER = timedelta(hours=2)
 
 SENSOR_KEY_LASTSG_MMOL = "last_sg_mmol"
 SENSOR_KEY_LASTSG_MGDL = "last_sg_mgdl"
@@ -91,10 +87,7 @@ DEVICE_PUMP_SERIAL = "pump serial"
 DEVICE_PUMP_NAME = "pump name"
 DEVICE_PUMP_MODEL = "pump model"
 
-# Sensors that should always remain available even with stale data
-# This includes timestamp sensors (for troubleshooting) and alarm/notification
-# sensors (critical safety - users must see last alarm even if connectivity drops)
-SENSORS_ALWAYS_AVAILABLE = (
+SENSORS_AVAILABLE_WHEN_STALE = (
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSOR_KEY_LASTSG_TIMESTAMP,
     SENSOR_KEY_LAST_ALARM,
@@ -103,7 +96,6 @@ SENSORS_ALWAYS_AVAILABLE = (
 
 MMOL = "mmol/L"
 MGDL = "mg/dL"
-DATETIME = "date/time"
 PERCENT = "%"
 DURATION_HOUR = "h"
 DURATION_MINUTE = "m"
@@ -117,7 +109,6 @@ SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION,
         icon="mdi:water",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LASTSG_MGDL,
@@ -126,43 +117,29 @@ SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION,
         icon="mdi:water",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LASTSG_TIMESTAMP,
         name="Last glucose update",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_UPDATE_TIMESTAMP,
         name="Last update",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LASTSG_TREND,
         name="Last glucose trend",
-        native_unit_of_measurement=None,
-        state_class=None,
-        device_class=None,
         icon="mdi:chart-line",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_SG_DELTA,
         name="Last glucose delta",
-        native_unit_of_measurement=None,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:plus-minus-variant",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_PUMP_BATTERY_LEVEL,
@@ -178,7 +155,6 @@ SENSORS = (
         name="Conduit battery level",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:battery",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
@@ -187,7 +163,6 @@ SENSORS = (
         name="Sensor battery level",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:battery",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
@@ -196,81 +171,58 @@ SENSORS = (
         name="Sensor duration hours",
         native_unit_of_measurement=DURATION_HOUR,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_TIME_TO_NEXT_CALIB_HOURS,
         name="Sensor time to next calibration hours",
         native_unit_of_measurement=DURATION_HOUR,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_SENSOR_DURATION_MINUTES,
         name="Sensor duration minutes",
         native_unit_of_measurement=DURATION_MINUTE,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_RESERVOIR_LEVEL,
         name="Reservoir level",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:medication",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_RESERVOIR_REMAINING_UNITS,
         name="Reservoir remaining units",
         native_unit_of_measurement=UNITS,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:medication",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_RESERVOIR_AMOUNT,
         name="Reservoir amount",
-        native_unit_of_measurement=None,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:medication",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_ACTIVE_INSULIN,
         name="Active insulin",
-        native_unit_of_measurement=None,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
         icon="mdi:water-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_ALARM,
         name="Last alarm",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_ACTIVE_BASAL_PATTERN,
         name="Active basal pattern",
-        native_unit_of_measurement=None,
-        state_class=None,
-        device_class=None,
         icon="mdi:chart-line",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_AVG_GLUCOSE_MMOL,
@@ -279,7 +231,6 @@ SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION,
         icon="mdi:chart-line",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_AVG_GLUCOSE_MGDL,
@@ -288,208 +239,123 @@ SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION,
         icon="mdi:chart-line",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_BELOW_HYPO_LIMIT,
         name="Below hypo limit",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
-        icon=None,
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_ABOVE_HYPER_LIMIT,
         name="Above hyper limit",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
-        icon=None,
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_TIME_IN_RANGE,
         name="Time in range",
         native_unit_of_measurement=PERCENT,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
-        icon=None,
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MAX_AUTO_BASAL_RATE,
         name="Max auto basal rate",
-        native_unit_of_measurement=None,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
-        icon=None,
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_SG_BELOW_LIMIT,
         name="Glucose below limit",
-        native_unit_of_measurement=None,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=None,
-        icon=None,
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_MEAL_MARKER,
         name="Last meal marker",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:calendar-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_ACTIVE_NOTIFICATION,
         name="Active Notification",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:alarm-light",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_INSULIN_MARKER,
         name="Last insulin marker",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:calendar-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_AUTO_BASAL_DELIVERY_MARKER,
         name="Last auto basal delivery marker",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:calendar-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_AUTO_MODE_STATUS_MARKER,
         name="Last auto mode status marker",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:calendar-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_LAST_LOW_GLUCOSE_SUSPENDED_MARKER,
         name="Last low glucose suspended marker",
-        native_unit_of_measurement=None,
-        state_class=None,
         device_class=SensorDeviceClass.TIMESTAMP,
         icon="mdi:calendar-alert",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_CLIENT_TIMEZONE,
         name="Timezone",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:calendar-clock",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_APP_MODEL_TYPE,
         name="App model type",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:application",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MEDICAL_DEVICE_MANUFACTURER,
         name="Manufacturer",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:factory",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER,
         name="Model number",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:code-tags",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MEDICAL_DEVICE_HARDWARE_REVISION,
         name="Hardware revision",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:code-tags",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MEDICAL_DEVICE_FIRMWARE_REVISION,
         name="Firmware revision",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:code-tags",
-        entity_category=None,
     ),
     SensorEntityDescription(
         key=SENSOR_KEY_MEDICAL_DEVICE_SYSTEM_ID,
         name="System id",
-        device_class=None,
-        native_unit_of_measurement=None,
-        state_class=None,
         icon="mdi:code-tags",
-        entity_category=None,
     ),
 )
 
-BINARY_SENSORS = (
-    SensorEntityDescription(
-        key=BINARY_SENSOR_KEY_PUMP_COMM_STATE,
-        name="Pump communitation state",
+BINARY_SENSORS = tuple(
+    BinarySensorEntityDescription(
+        key=key,
+        name=name,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         icon="mdi:bluetooth-connect",
         entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    SensorEntityDescription(
-        key=BINARY_SENSOR_KEY_SENSOR_COMM_STATE,
-        name="Sensor communitation state",
-        device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:bluetooth-connect",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    SensorEntityDescription(
-        key=BINARY_SENSOR_KEY_CONDUIT_IN_RANGE,
-        name="Conduit in range",
-        device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:bluetooth-connect",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    SensorEntityDescription(
-        key=BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE,
-        name="Conduit pump in range",
-        device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:bluetooth-connect",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    SensorEntityDescription(
-        key=BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE,
-        name="Conduit sensor in range",
-        device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:bluetooth-connect",
-        entity_category=EntityCategory.DIAGNOSTIC,
-    ),
+    )
+    for key, name in (
+        (BINARY_SENSOR_KEY_PUMP_COMM_STATE, "Pump communitation state"),
+        (BINARY_SENSOR_KEY_SENSOR_COMM_STATE, "Sensor communitation state"),
+        (BINARY_SENSOR_KEY_CONDUIT_IN_RANGE, "Conduit in range"),
+        (BINARY_SENSOR_KEY_CONDUIT_PUMP_IN_RANGE, "Conduit pump in range"),
+        (BINARY_SENSOR_KEY_CONDUIT_SENSOR_IN_RANGE, "Conduit sensor in range"),
+    )
 )
 
 CARELINK_CODE_MAP = {
