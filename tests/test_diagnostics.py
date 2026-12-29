@@ -73,6 +73,20 @@ async def test_no_coordinator(state):
     }
 
 
+@pytest.mark.parametrize(
+    ("confirmed", "expected"), [(False, "disabled"), (True, "not_run")]
+)
+async def test_upload_confirmation_during_setup_retry(confirmed, expected):
+    """Report a paused destination as disabled even before setup succeeds."""
+    entry = _entry("private-retry", 60)
+    entry.state = ConfigEntryState.SETUP_RETRY
+    entry.data["nightscout_url"] += "/Group"
+    if confirmed:
+        entry.data["nightscout_path_confirmed"] = True
+    result = await diagnostics._entry_snapshot(SimpleNamespace(data={}), entry)
+    assert result["nightscout_upload"] == expected
+
+
 @pytest.mark.parametrize("outcome", list(NightscoutStatus))
 async def test_upload_states_and_unexpected_values(outcome):
     entry = _entry("private", 60)
