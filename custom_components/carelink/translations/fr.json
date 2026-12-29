@@ -14,22 +14,14 @@
         "title": "Utiliser le fichier du Token Generator",
         "description": "Continuez dès que le Token Generator a enregistré /config/carelink_logindata.json. Vous pourrez relancer la vérification après avoir remplacé le fichier.",
         "data": {
-          "patientId": "Nom d’utilisateur CareLink du patient",
           "use_legacy_file": "Utiliser l’ancien fichier custom_components/carelink/logindata.json"
-        },
-        "data_description": {
-          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
         }
       },
       "upload": {
         "title": "Importer logindata.json",
         "description": "Choisissez logindata.json sur votre appareil. Home Assistant supprime la copie temporaire après lecture.",
         "data": {
-          "file": "logindata.json",
-          "patientId": "Nom d’utilisateur CareLink du patient"
-        },
-        "data_description": {
-          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
+          "file": "logindata.json"
         }
       },
       "manual": {
@@ -40,11 +32,14 @@
           "cl_refresh_token": "refresh_token",
           "cl_client_id": "client_id",
           "cl_client_secret": "client_secret",
-          "cl_mag_identifier": "mag-identifier",
-          "patientId": "Nom d’utilisateur CareLink du patient"
-        },
-        "data_description": {
-          "patientId": "Si vous suivez plusieurs personnes, indiquez laquelle suivre. Sans indication, le premier lien actif sera utilisé."
+          "cl_mag_identifier": "mag-identifier"
+        }
+      },
+      "person": {
+        "title": "Choisir la personne à suivre",
+        "description": "Sélectionnez le nom d’utilisateur CareLink pour cette entrée. Pour une entrée existante, confirmez la personne à qui correspondent l’historique et le serveur Nightscout. Si elle est absente, annulez et rétablissez d’abord le lien dans CareLink.",
+        "data": {
+          "patient_key": "Nom d’utilisateur CareLink"
         }
       },
       "settings": {
@@ -82,11 +77,14 @@
       "invalid_nightscout": "Saisissez une URL HTTP ou HTTPS valide et le secret de l’API. Retirez les identifiants, paramètres de requête et fragments de l’URL.",
       "nightscout_unreachable": "Connexion à Nightscout impossible. Vérifiez l’URL du serveur, le secret de l’API et le réseau, puis réessayez.",
       "unknown": "La configuration a échoué. Réessayez ou consultez les journaux de Home Assistant.",
+      "no_active_links": "Aucun lien actif. Activez un lien dans CareLink, puis réessayez.",
+      "link_unavailable": "CareLink n’a pas pu vérifier le lien choisi. Rétablissez-le dans CareLink et réessayez.",
       "confirm_nightscout": "Saisissez l’URL exacte de Nightscout et le secret de l’API pour confirmer cette destination."
     },
     "abort": {
       "already_configured": "L'appareil est déjà configuré",
-      "reconfigure_successful": "L'intégration a été reconfigurée avec succès."
+      "reconfigure_successful": "L'intégration a été reconfigurée avec succès.",
+      "selection_changed": "Le choix a changé. Ouvrez à nouveau Reconfigurer pour vérifier cette entrée."
     }
   },
   "entity": {
@@ -108,6 +106,14 @@
     }
   },
   "issues": {
+    "confirm_link": {
+      "title": "Confirmez la personne suivie dans CareLink",
+      "description": "Cette ancienne entrée ne contient aucun choix enregistré. Les relevés et les envois vers Nightscout sont suspendus. Ouvrez Paramètres → Appareils et services → Carelink → ⋮ → Reconfigurer. Confirmez la personne suivie auparavant, même si un seul lien apparaît. Si elle est absente, annulez et rétablissez d’abord le lien dans CareLink."
+    },
+    "link_unavailable": {
+      "title": "Vérifiez le lien CareLink",
+      "description": "CareLink n’a pas pu vérifier le lien. Les relevés et les envois vers Nightscout sont suspendus. Rétablissez le lien d’origine dans CareLink. Home Assistant réessaiera automatiquement."
+    },
     "confirm_nightscout": {
       "title": "Confirmer la destination Nightscout",
       "description": "Les envois sont en pause. CareLink continue à actualiser les mesures. Pour reprendre les envois, reconfigurez Carelink et saisissez l’URL finale du serveur avec le chemin exact et le secret de l’API. Désactivez les envois pour supprimer la destination."

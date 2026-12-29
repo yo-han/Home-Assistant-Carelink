@@ -16,6 +16,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     FileSelector,
     FileSelectorConfig,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -25,6 +28,7 @@ from . import close_client, create_client
 from .api import (
     LEGACY_AUTH_FILE,
     SHARED_AUTH_FILE,
+    CarelinkLinkUnavailable,
     CarelinkUnavailable,
     login_fields,
     read_login_file,
@@ -92,10 +96,10 @@ def _settings_schema(defaults: dict) -> vol.Schema:
 
 async def validate_input(
     hass: HomeAssistant, data: dict[str, Any], entry_id: str | None = None
-) -> None:
+) -> dict[str, str]:
     """Validate a candidate in isolation. Never rotate a running client's tokens."""
     if entry_id is not None and entry_id in hass.data.get(DOMAIN, {}):
-        return
+        return {}
     client = create_client(data, hass.config.path(), entry_id)
     try:
         if not await client.login():
@@ -103,6 +107,7 @@ async def validate_input(
         if "login_data" in data:
             # The provider may have rotated an expired token during validation.
             data["login_data"] = client.login_data
+        return client.pending_links
     finally:
         await close_client(client, "CareLink client during validation")
 
@@ -146,19 +151,25 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         super().__init__()
         self._pending: dict[str, Any] = {}
+        self._choices: dict[str, str] = {}
         self._entry: config_entries.ConfigEntry | None = None
 
     @callback
     def async_remove(self) -> None:
         """Release candidate data on cancellation or completion."""
         self._pending = {}
+        self._choices = {}
         super().async_remove()
 
     async def _validate(
         self, data: dict[str, Any], entry_id: str | None = None
     ) -> dict[str, str]:
         try:
-            await validate_input(self.hass, data, entry_id)
+            self._choices = await validate_input(self.hass, data, entry_id)
+        except CarelinkLinkUnavailable:
+            if data.get("patientId") or "patient_key" in data:
+                return {"base": "link_unavailable"}
+            return {"base": "no_active_links"}
         except (CarelinkUnavailable, httpx.HTTPError, TimeoutError):
             return {"base": "cannot_connect"}
         except InvalidAuth:
@@ -225,11 +236,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             else:
                 data = {"login_source": source, "login_data": credentials}
-                if patient := user_input.get("patientId", "").strip():
-                    data["patientId"] = patient
                 errors = await self._validate(data)
                 if not errors:
                     self._pending = data
+                    if len(self._choices) > 1:
+                        return await self.async_step_person()
+                    if self._choices:
+                        self._pending["patient_key"] = next(iter(self._choices))
+                        self._choices = {}
                     return await self.async_step_settings()
         if source == "shared" and await self.hass.async_add_executor_job(
             Path(self.hass.config.path(LEGACY_AUTH_FILE)).is_file
@@ -237,7 +251,47 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             fields[vol.Optional("use_legacy_file", default=False)] = bool
         return self.async_show_form(
             step_id=source,
-            data_schema=vol.Schema({**fields, vol.Optional("patientId"): str}),
+            data_schema=vol.Schema(fields),
+            errors=errors,
+        )
+
+    async def async_step_person(self, user_input=None) -> FlowResult:
+        """Check the selected link again before continuing with this entry."""
+        errors = {}
+        if user_input is not None:
+            key = user_input.get("patient_key")
+            if key not in self._choices:
+                errors = {"base": "link_unavailable"}
+            else:
+                entry = self._entry
+                candidate = {
+                    **(entry.data if entry else self._pending),
+                    "patient_key": key,
+                }
+                errors = await self._validate(
+                    candidate, entry.entry_id if entry else None
+                )
+                if not errors:
+                    if entry:
+                        self._pending["patient_key"] = key
+                        return await self.async_step_reconfigure()
+                    self._pending = candidate
+                    return await self.async_step_settings()
+        return self.async_show_form(
+            step_id="person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("patient_key"): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                {"value": key, "label": username}
+                                for key, username in self._choices.items()
+                            ],
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
             errors=errors,
         )
 
@@ -253,10 +307,17 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Do not reveal or accept login fields on a settings-only change."""
         self._entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         errors = {}
-        if user_input is not None:
-            errors = await self._validate(dict(self._entry.data), self._entry.entry_id)
-            if not errors:
-                return await self._apply_settings(user_input)
+        candidate = {**self._entry.data, **self._pending}
+        # A legacy entry without a saved choice cannot prove it used today's
+        # sole remaining link. Require confirmation even for a single option.
+        if user_input is not None or not (
+            candidate.get("patientId") or candidate.get("patient_key")
+        ):
+            errors = await self._validate(candidate, self._entry.entry_id)
+            if not errors and self._choices:
+                return await self.async_step_person()
+        if user_input is not None and not errors:
+            return await self._apply_settings(user_input)
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=_settings_schema(dict(self._entry.data)),
@@ -309,6 +370,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _finish(self, *, disable_uploads: bool = False) -> FlowResult:
         if self._entry is None:
             return self.async_create_entry(title="Carelink", data=self._pending)
+        # Another reconfiguration may have confirmed this entry while the
+        # Nightscout form was open. Never retarget an existing selection.
+        if "patient_key" in self._pending and (
+            self._entry.data.get("patientId") or self._entry.data.get("patient_key")
+        ):
+            return self.async_abort(reason="selection_changed")
         data = dict(self._entry.data)
         if disable_uploads or "nightscout_url" in self._pending:
             data.pop("nightscout_path_confirmed", None)

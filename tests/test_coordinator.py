@@ -18,7 +18,12 @@ async def refresh(response, uploader=None):
     """Run a single poll with no external requests."""
     client = AsyncMock()
     client.get_recent_data.return_value = response
-    coordinator = SimpleNamespace(client=client, uploader=uploader)
+    coordinator = SimpleNamespace(
+        client=client,
+        uploader=uploader,
+        config_entry=MagicMock(entry_id="test"),
+        hass=HomeAssistant("."),
+    )
     data = await CarelinkCoordinator._async_update_data(coordinator)
     client.login.assert_awaited_once()
     client.get_recent_data.assert_awaited_once()
@@ -100,7 +105,12 @@ async def test_failed_login_or_missing_response_is_not_an_empty_update(logged_in
     client, uploader = AsyncMock(), AsyncMock()
     client.login.return_value = logged_in
     client.get_recent_data.return_value = None
-    coordinator = SimpleNamespace(client=client, uploader=uploader)
+    coordinator = SimpleNamespace(
+        client=client,
+        uploader=uploader,
+        config_entry=MagicMock(entry_id="test"),
+        hass=HomeAssistant("."),
+    )
     with pytest.raises(UpdateFailed):
         await CarelinkCoordinator._async_update_data(coordinator)
     assert client.get_recent_data.await_count == int(logged_in)
