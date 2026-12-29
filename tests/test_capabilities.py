@@ -52,14 +52,15 @@ def guardian():
     }
 
 
-async def test_sensor_only_rejects_placeholder_flags(tmp_path):
+@pytest.mark.parametrize("metadata", [{}, {"medicalDeviceInformation": None}])
+async def test_sensor_only_rejects_placeholder_flags(tmp_path, metadata):
     async with alerts(tmp_path, snapshot(-8, **pump(), pumpSuspended=True)) as (
         hass,
         entry,
         poll,
         calls,
     ):
-        await poll(snapshot(-7, **guardian()))
+        await poll(snapshot(-7, **guardian(), **metadata))
         assert not calls
         features = state(hass, entry, MODEL).attributes[SUPPORT]
         for key in PUMP_ONLY:
@@ -81,6 +82,7 @@ async def test_sensor_only_rejects_placeholder_flags(tmp_path):
     "model",
     [
         {"pumpModelNumber": "other"},
+        {"medicalDeviceInformation": None, "pumpModelNumber": "MMT-1884"},
         {"medicalDeviceInformation": {"modelNumber": "MMT-1884"}},
         {
             "pumpModelNumber": "MMT-8062",
@@ -126,6 +128,32 @@ async def test_ambiguous_model_does_not_hide_delayed_notification(tmp_path):
             dict(delayed, lastConduitDateTime=snapshot(-5)["lastConduitDateTime"])
         )
         assert [e["change"] for e in calls] == ["notification"]
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_alarm_confirmed_after_conflicting_models(tmp_path, replacement):
+    async with alerts(tmp_path, snapshot(-10, **pump())) as (hass, entry, poll, calls):
+        pending = snapshot(
+            -8, "one", **pump(), notificationHistory={"clearedNotifications": []}
+        )
+        await poll(pending)
+        conflicting = pump(medicalDeviceInformation={"modelNumber": "other"})
+        await poll(snapshot(-7, **conflicting, pumpSuspended=True))
+        assert not calls
+        device = pump(pumpModelNumber="MMT-8062") if replacement else pump()
+        for minute in (-6, -5):
+            confirmed = snapshot(
+                -8,
+                "one",
+                **device,
+                lastConduitDateTime=snapshot(minute)["lastConduitDateTime"],
+            )
+            await poll(confirmed)
+        support = state(hass, entry, MODEL).attributes[SUPPORT]
+        assert [e["change"] for e in calls] == ([] if replacement else ["notification"])
+        assert support["active_notification"] == (
+            "undetermined" if replacement else "supported"
+        )
 
 
 async def test_support_scoped_to_each_link(tmp_path, household):
@@ -217,6 +245,19 @@ async def test_support_scoped_to_each_link(tmp_path, household):
         await hass.async_block_till_done()
         check()
         assert hass.states.get(disabled.entity_id) is None
+
+        # Identical devices must not share past evidence for a missing flag.
+        one, two = hass.data["carelink"][entry.entry_id]["people"].values()
+        second.update(pump(), medicalDeviceInformation={"modelNumber": "MMT-1884"})
+        del second["pumpCommunicationState"]
+        await one.async_refresh()
+        await two.async_refresh()
+        assert state(hass, entry, MODEL).attributes[SUPPORT][PUMP_LINK] == "supported"
+        assert (
+            state(hass, entry, MODEL, "2").attributes[SUPPORT][PUMP_LINK]
+            == "undetermined"
+        )
+        assert state(hass, entry, PUMP_LINK, "2").state == "unknown"
 
 
 async def test_temporary_gaps_and_recovery(tmp_path):
@@ -434,3 +475,8 @@ async def test_battery_triggers_ignore_unreliable_reports(tmp_path):
             assert sorted(hits) == sorted(
                 state(hass, entry, key).entity_id for key in keys
             )
+            hits.clear()
+            await poll(report(-4, 50))
+            await poll(snapshot(-3, **guardian(), medicalDeviceInformation=None))
+            assert state(hass, entry, PUMP_BATTERY).state == "unknown"
+            assert not hits

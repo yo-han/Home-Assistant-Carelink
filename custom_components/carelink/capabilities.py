@@ -31,11 +31,13 @@ BATTERIES = (const.SENSOR_KEY_PUMP_BATTERY_LEVEL, *_OPTIONAL_BATTERIES)
 
 def _sensor_only(raw: dict) -> bool:
     """Guardian alone identifies a standalone sensor only without model conflicts."""
-    device = raw.get("medicalDeviceInformation", {})
+    device = raw.get("medicalDeviceInformation")
     return (
         raw.get("medicalDeviceFamily") == "GUARDIAN"
-        and isinstance(device, dict)
-        and device.get("modelNumber") in (None, "")
+        and (
+            device is None
+            or (isinstance(device, dict) and device.get("modelNumber") in (None, ""))
+        )
         and raw.get("pumpModelNumber") in (None, "")
     )
 
@@ -65,28 +67,29 @@ class FeatureTracker:
     """Keep positive evidence only for the current combination on this coordinator."""
 
     def __init__(self) -> None:
-        self._source: dict[str, str] | None = None
+        self._source: dict[str, str] = {}
+        self._ambiguous = False
         self._latest: datetime | None = None
         self._previous_device_update: datetime | None = None
         self._observed: set[str] = set()
 
     def _update_source(self, source: dict[str, str] | None) -> bool:
-        """Missing metadata cannot prove a switch or enable an optional battery."""
-        previous = self._source
-        if source is not None and previous is not None:
+        """Only a confirmed switch can exclude a delayed alarm from the last device."""
+        reset = self._ambiguous or source is None
+        self._ambiguous = source is None
+        if source is not None:
             standalone = source.get("family") == "GUARDIAN"
-            if standalone == (previous.get("family") == "GUARDIAN") and all(
-                previous.get(key, value) == value for key, value in source.items()
+            if standalone != (self._source.get("family") == "GUARDIAN") or any(
+                self._source.get(key, value) != value for key, value in source.items()
             ):
-                previous.update(source)
-                return False
-        # Repeated contradictions break status sequences, but do not establish
-        # a new device each time a delayed notification arrives.
-        if source is not None or previous is not None:
-            self._previous_device_update = self._latest
-        self._source = source
-        self._observed.clear()
-        return True
+                self._previous_device_update = self._latest
+                self._source.clear()
+                reset = True
+            # Keep identifying fields across partial reports for comparison only.
+            self._source.update(source)
+        if reset:
+            self._observed.clear()
+        return reset
 
     def observe(self, data: dict, raw: dict) -> None:
         """Publish support separately from missing, false or zero values."""
