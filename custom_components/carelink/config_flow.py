@@ -1,19 +1,35 @@
-"""Config flow for carelink integration."""
+"""Guide the user through CareLink sign-in, polling and optional uploads."""
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
+import httpx
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.core import HomeAssistant
+from homeassistant.components.file_upload import process_uploaded_file
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.selector import (
+    FileSelector,
+    FileSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from . import close_client, create_client
-from .api import CarelinkUnavailable, redacted_exception
+from .api import (
+    LEGACY_AUTH_FILE,
+    SHARED_AUTH_FILE,
+    CarelinkUnavailable,
+    login_fields,
+    read_login_file,
+    redacted_exception,
+)
 from .const import (
     DEFAULT_READING_DELAY_MINUTES,
     DOMAIN,
@@ -24,100 +40,126 @@ from .nightscout_uploader import NightscoutUploader
 
 _LOGGER = logging.getLogger(__name__)
 
-
-_AUTH_FIELDS = (
-    "cl_token",
-    "cl_refresh_token",
-    "cl_client_id",
-    "cl_client_secret",
-    "cl_mag_identifier",
-    "patientId",
-)
-_NIGHTSCOUT_FIELDS = ("nightscout_url", "nightscout_api")
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+_MANUAL_KEYS = {
+    "cl_token": "access_token",
+    "cl_refresh_token": "refresh_token",
+    "cl_client_id": "client_id",
+    "cl_client_secret": "client_secret",
+    "cl_mag_identifier": "mag-identifier",
+}
 
 
-async def validate_input(
-    hass: HomeAssistant, data: dict[str, Any], entry_id: str | None = None
-) -> None:
-    """Normalize optional settings and verify the configured connections."""
-    for field in _AUTH_FIELDS + _NIGHTSCOUT_FIELDS:
-        data.setdefault(field, None)
-
-    # Reconfiguring a running entry leaves the CareLink credentials unchanged.
-    # A second login could rotate the credentials behind the active client's back.
-    if entry_id is None or entry_id not in hass.data.get(DOMAIN, {}):
-        client = create_client(data, hass.config.path(), entry_id)
-        try:
-            if not await client.login():
-                raise InvalidAuth
-        finally:
-            await close_client(client, "CareLink client during validation")
-
-    url = data["nightscout_url"]
-    secret = data["nightscout_api"]
-    if url:
-        url = url.strip()
-        data["nightscout_url"] = url
-    if not url and not secret:
-        return
-    if not url or not secret:
-        raise CannotConnect
-
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise CannotConnect
-
-    uploader = NightscoutUploader(url, secret)
-    try:
-        if not await uploader.reachServer():
-            raise CannotConnect
-    finally:
-        await close_client(uploader, "Nightscout uploader during validation")
-
-
-class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Set up CareLink or edit Nightscout, polling and reading delay settings."""
-
-    VERSION = 1
-
-    def _get_schema(
-        self, defaults: dict[str, Any] | None = None, include_auth: bool = True
-    ) -> vol.Schema:
-        """Show credentials and patient selection only on initial setup."""
-        defaults = defaults or {}
-        fields = (
-            _AUTH_FIELDS + _NIGHTSCOUT_FIELDS if include_auth else _NIGHTSCOUT_FIELDS
+def _read_login_data(hass: HomeAssistant, source: str, values: dict) -> dict[str, str]:
+    """Read exactly the selected source. HA owns the temporary upload."""
+    if source == "manual":
+        return login_fields(
+            {
+                key: values[field]
+                for field, key in _MANUAL_KEYS.items()
+                if field in values
+            }
         )
-        schema = {
-            vol.Optional(
-                field, description={"suggested_value": defaults.get(field, "")}
-            ): str
-            for field in fields
-        }
-        schema[
+    if source == "upload":
+        with process_uploaded_file(hass, values["file"]) as path:
+            return read_login_file(path, limit=True)
+    filename = LEGACY_AUTH_FILE if values.get("use_legacy_file") else SHARED_AUTH_FILE
+    return read_login_file(hass.config.path(filename))
+
+
+def _settings_schema(defaults: dict) -> vol.Schema:
+    """Only non-sensitive values can become form defaults."""
+    return vol.Schema(
+        {
             vol.Required(
-                SCAN_INTERVAL,
-                description={"suggested_value": defaults.get(SCAN_INTERVAL, 60)},
-            )
-        ] = vol.All(vol.Coerce(int), vol.Range(min=30, max=300))
-        # Parse as text first so int() cannot truncate floats or accept True as 1.
-        schema[
+                SCAN_INTERVAL, default=defaults.get(SCAN_INTERVAL, 60)
+            ): vol.All(vol.Coerce(str), vol.Coerce(int), vol.Range(min=30, max=300)),
             vol.Required(
                 READING_DELAY_MINUTES,
                 default=defaults.get(
                     READING_DELAY_MINUTES, DEFAULT_READING_DELAY_MINUTES
                 ),
-            )
-        ] = vol.All(vol.Coerce(str), vol.Coerce(int), vol.Range(min=1, max=1440))
-        return vol.Schema(schema)
+            ): vol.All(vol.Coerce(str), vol.Coerce(int), vol.Range(min=1, max=1440)),
+            vol.Required(
+                "enable_nightscout",
+                default=bool(
+                    defaults.get("nightscout_url") and defaults.get("nightscout_api")
+                ),
+            ): bool,
+        }
+    )
+
+
+async def validate_input(
+    hass: HomeAssistant, data: dict[str, Any], entry_id: str | None = None
+) -> None:
+    """Validate a candidate in isolation. Never rotate a running client's tokens."""
+    if entry_id is not None and entry_id in hass.data.get(DOMAIN, {}):
+        return
+    client = create_client(data, hass.config.path(), entry_id)
+    try:
+        if not await client.login():
+            raise InvalidAuth
+        if "login_data" in data:
+            # The provider may have rotated an expired token during validation.
+            data["login_data"] = client.login_data
+    finally:
+        await close_client(client, "CareLink client during validation")
+
+
+async def validate_nightscout(url: str, secret: str) -> str | None:
+    """Validate both submitted values before contacting the chosen server."""
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        return "invalid_nightscout"
+    if (
+        not secret.strip()
+        or parsed.scheme not in ("http", "https")
+        or not parsed.host
+        or parsed.userinfo
+        or (parsed.port is not None and not 1 <= parsed.port <= 65535)
+        or any(c.isspace() or c in "\\?#" for c in url)
+    ):
+        return "invalid_nightscout"
+    uploader = NightscoutUploader(url, secret)
+    try:
+        if await uploader.reachServer():
+            return None
+    except (httpx.HTTPError, TimeoutError, OSError):
+        return "nightscout_unreachable"
+    except Exception as error:
+        _LOGGER.error(
+            "Nightscout validation failed", exc_info=redacted_exception(error)
+        )
+        return "unknown"
+    finally:
+        await close_client(uploader, "Nightscout uploader during validation")
+    return "nightscout_unreachable"
+
+
+class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """Keep candidate credentials private to this flow until the final submission."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pending: dict[str, Any] = {}
+        self._entry: config_entries.ConfigEntry | None = None
+
+    @callback
+    def async_remove(self) -> None:
+        """Release candidate data on cancellation or completion."""
+        self._pending = {}
+        super().async_remove()
 
     async def _validate(
         self, data: dict[str, Any], entry_id: str | None = None
     ) -> dict[str, str]:
-        """Map connection failures to the same form errors in both steps."""
         try:
             await validate_input(self.hass, data, entry_id)
-        except (CannotConnect, CarelinkUnavailable):
+        except (CarelinkUnavailable, httpx.HTTPError, TimeoutError):
             return {"base": "cannot_connect"}
         except InvalidAuth:
             return {"base": "invalid_auth"}
@@ -128,44 +170,146 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return {"base": "unknown"}
         return {}
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
+    async def async_step_user(self, user_input=None) -> FlowResult:
+        """Select a login method before asking for credentials."""
+        return self.async_show_menu(
+            step_id="user", menu_options=["shared", "upload", "manual"]
+        )
+
+    async def async_step_shared(self, user_input=None) -> FlowResult:
+        """Check the Token Generator file, including on each retry."""
+        return await self._source_step("shared", {}, user_input)
+
+    async def async_step_upload(self, user_input=None) -> FlowResult:
+        """Import an upload via Home Assistant's file selector."""
+        return await self._source_step(
+            "upload",
+            {
+                vol.Required("file"): FileSelector(
+                    FileSelectorConfig(accept=".json,application/json")
+                )
+            },
+            user_input,
+        )
+
+    async def async_step_manual(self, user_input=None) -> FlowResult:
+        """Support both Auth0 and MAG login fields."""
+        return await self._source_step(
+            "manual",
+            {
+                vol.Required("cl_token"): _PASSWORD,
+                vol.Required("cl_refresh_token"): _PASSWORD,
+                vol.Required("cl_client_id"): _PASSWORD,
+                vol.Optional("cl_client_secret"): _PASSWORD,
+                vol.Optional("cl_mag_identifier"): _PASSWORD,
+            },
+            user_input,
+        )
+
+    async def _source_step(
+        self, source: str, fields: dict, user_input: dict | None
     ) -> FlowResult:
-        """Handle the initial step."""
         errors = {}
         if user_input is not None:
-            errors = await self._validate(user_input)
-            if not errors:
-                return self.async_create_entry(title="Carelink", data=user_input)
+            try:
+                credentials = await self.hass.async_add_executor_job(
+                    _read_login_data, self.hass, source, user_input
+                )
+            except FileNotFoundError:
+                errors["base"] = (
+                    "missing_file" if source == "shared" else "invalid_file"
+                )
+            except (OSError, TypeError, ValueError, RecursionError, KeyError):
+                errors["base"] = (
+                    "invalid_auth" if source == "manual" else "invalid_file"
+                )
+            else:
+                data = {"login_source": source, "login_data": credentials}
+                if patient := user_input.get("patientId", "").strip():
+                    data["patientId"] = patient
+                errors = await self._validate(data)
+                if not errors:
+                    self._pending = data
+                    return await self.async_step_settings()
+        if source == "shared" and await self.hass.async_add_executor_job(
+            Path(self.hass.config.path(LEGACY_AUTH_FILE)).is_file
+        ):
+            fields[vol.Optional("use_legacy_file", default=False)] = bool
         return self.async_show_form(
-            step_id="user",
-            data_schema=self._get_schema(user_input),
+            step_id=source,
+            data_schema=vol.Schema({**fields, vol.Optional("patientId"): str}),
             errors=errors,
         )
 
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Validate changes with the saved credentials and patient selection."""
-        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+    async def async_step_settings(self, user_input=None) -> FlowResult:
+        """Configure polling and opt in to Nightscout."""
+        if user_input is not None:
+            return await self._apply_settings(user_input)
+        return self.async_show_form(
+            step_id="settings", data_schema=_settings_schema({})
+        )
+
+    async def async_step_reconfigure(self, user_input=None) -> FlowResult:
+        """Do not reveal or accept login fields on a settings-only change."""
+        self._entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         errors = {}
         if user_input is not None:
-            full_config = {**entry.data, **user_input}
-            errors = await self._validate(full_config, entry.entry_id)
+            errors = await self._validate(dict(self._entry.data), self._entry.entry_id)
             if not errors:
-                return self.async_update_reload_and_abort(entry, data=full_config)
+                return await self._apply_settings(user_input)
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self._get_schema(
-                user_input or dict(entry.data), include_auth=False
+            data_schema=_settings_schema(dict(self._entry.data)),
+            errors=errors,
+        )
+
+    async def _apply_settings(self, values: dict) -> FlowResult:
+        for key in (SCAN_INTERVAL, READING_DELAY_MINUTES):
+            if key in values:
+                self._pending[key] = values[key]
+        if values.get("enable_nightscout"):
+            return await self.async_step_nightscout()
+        return self._finish(disable_uploads=True)
+
+    async def async_step_nightscout(self, user_input=None) -> FlowResult:
+        """Only reuse a saved secret together with its original server."""
+        errors = {}
+        if user_input is not None:
+            url = user_input.get("nightscout_url", "").strip()
+            secret = user_input.get("nightscout_api", "")
+            if (
+                not url
+                and not secret
+                and self._entry
+                and self._entry.data.get("nightscout_url")
+                and self._entry.data.get("nightscout_api")
+            ):
+                return self._finish()
+            error = await validate_nightscout(url, secret)
+            if not error:
+                self._pending.update(nightscout_url=url, nightscout_api=secret)
+                return self._finish()
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="nightscout",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("nightscout_url"): str,
+                    vol.Optional("nightscout_api"): _PASSWORD,
+                }
             ),
             errors=errors,
         )
 
-
-class CannotConnect(HomeAssistantError):
-    """Error to indicate we cannot connect."""
+    def _finish(self, *, disable_uploads: bool = False) -> FlowResult:
+        if self._entry is None:
+            return self.async_create_entry(title="Carelink", data=self._pending)
+        data = {**self._entry.data, **self._pending}
+        if disable_uploads:
+            data.pop("nightscout_url", None)
+            data.pop("nightscout_api", None)
+        return self.async_update_reload_and_abort(self._entry, data=data)
 
 
 class InvalidAuth(HomeAssistantError):
-    """Error to indicate there is invalid auth."""
+    """The submitted credentials were rejected."""

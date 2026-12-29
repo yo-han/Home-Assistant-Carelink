@@ -1,59 +1,109 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Устройство уже настроено",
-            "reconfigure_successful": "Интеграция была успешно перенастроена."
-        },
-        "error": {
-            "cannot_connect": "Не удалось подключиться",
-            "invalid_auth": "Неверные учетные данные",
-            "unknown": "Неизвестная ошибка"
-        },
-        "step": {
-            "user": {
-                "title": "Настройка аккаунта Carelink",
-                "description": "Запустите внешний скрипт, чтобы получить данные сессии. Эти данные можно скопировать в файл и положить в директорию интеграции Carelink, либо ввести значения параметров вручную в эту форму. Если вы входите через Carelink Care Partner, укажите Patient ID — это должен быть основной логин Carelink. Интервал сканирования задает количество секунд между опросами данных.",
-                "data": {
-                    "scan_interval": "Интервал сканирования в секундах (30-300)",
-                    "reading_delay_minutes": "Отмечать задержку измерения через (минуты, 1–1440)",
-                    "cl_token": "Access Token (опционально)",
-                    "cl_refresh_token": "Refresh Token (опционально)",
-                    "cl_client_id": "Client ID (опционально)",
-                    "cl_client_secret": "Client Secret (опционально)",
-                    "cl_mag_identifier": "Mag Identifier (опционально)",
-                    "patientId": "Patient ID (опционально)",
-                    "nightscout_url": "URL Nightscout (опционально)",
-                    "nightscout_api": "Nightscout API Secret (опционально)"
-                }
-            },
-		    "reconfigure": {
-				"title": "Перенастройка Carelink",
-				"description": "Измените интервал опроса, порог задержки измерений или параметры подключения к Nightscout.",
-				"data": {
-                    "scan_interval": "Интервал сканирования в секундах (30-300)",
-                    "reading_delay_minutes": "Отмечать задержку измерения через (минуты, 1–1440)",
-                    "nightscout_url": "URL Nightscout (опционально)",
-                    "nightscout_api": "Nightscout API Secret (опционально)"
-                }
-		    }
+  "config": {
+    "step": {
+      "user": {
+        "title": "Вход в CareLink",
+        "description": "Выберите способ передачи данных для входа в эту учётную запись.",
+        "menu_options": {
+          "shared": "Использовать файл Token Generator",
+          "upload": "Загрузить logindata.json",
+          "manual": "Ввести данные вручную"
         }
+      },
+      "shared": {
+        "title": "Использовать файл Token Generator",
+        "description": "Когда Token Generator сохранит /config/carelink_logindata.json, продолжите для проверки файла. После замены файла проверку можно повторить.",
+        "data": {
+          "patientId": "Имя пользователя пациента в CareLink",
+          "use_legacy_file": "Использовать старый файл custom_components/carelink/logindata.json"
+        },
+        "data_description": {
+          "patientId": "Если вы наблюдаете за несколькими людьми, укажите, за кем следить. Если поле пустое, будет выбрана первая активная связь."
+        }
+      },
+      "upload": {
+        "title": "Загрузить logindata.json",
+        "description": "Выберите logindata.json на своём устройстве. После чтения Home Assistant удалит временную копию.",
+        "data": {
+          "file": "logindata.json",
+          "patientId": "Имя пользователя пациента в CareLink"
+        },
+        "data_description": {
+          "patientId": "Если вы наблюдаете за несколькими людьми, укажите, за кем следить. Если поле пустое, будет выбрана первая активная связь."
+        }
+      },
+      "manual": {
+        "title": "Ввести данные вручную",
+        "description": "Скопируйте соответствующие значения из logindata.json. Введите client_secret и mag-identifier, только если они есть в файле.",
+        "data": {
+          "cl_token": "access_token",
+          "cl_refresh_token": "refresh_token",
+          "cl_client_id": "client_id",
+          "cl_client_secret": "client_secret",
+          "cl_mag_identifier": "mag-identifier",
+          "patientId": "Имя пользователя пациента в CareLink"
+        },
+        "data_description": {
+          "patientId": "Если вы наблюдаете за несколькими людьми, укажите, за кем следить. Если поле пустое, будет выбрана первая активная связь."
+        }
+      },
+      "settings": {
+        "title": "Опрос и отправка данных",
+        "description": "Выберите частоту опроса CareLink. Включите Nightscout, если хотите отправлять показания и данные о лечении на свой сервер.",
+        "data": {
+          "scan_interval": "Интервал сканирования в секундах (30-300)",
+          "reading_delay_minutes": "Отмечать задержку измерения через (минуты, 1–1440)",
+          "enable_nightscout": "Отправлять в Nightscout"
+        }
+      },
+      "reconfigure": {
+        "title": "Изменить настройки CareLink",
+        "description": "Измените интервал опроса или порог задержки. Отключите Nightscout, чтобы удалить сохранённые данные подключения.",
+        "data": {
+          "scan_interval": "Интервал сканирования в секундах (30-300)",
+          "reading_delay_minutes": "Отмечать задержку измерения через (минуты, 1–1440)",
+          "enable_nightscout": "Отправлять в Nightscout"
+        }
+      },
+      "nightscout": {
+        "title": "Nightscout",
+        "description": "Введите адрес сервера и секретный ключ API. Чтобы сохранить текущее подключение, оставьте оба поля пустыми.",
+        "data": {
+          "nightscout_url": "Адрес Nightscout",
+          "nightscout_api": "Секретный ключ API"
+        }
+      }
     },
-    "entity": {
-        "binary_sensor": {
-            "pump_suspended": {
-                "name": "Подача инсулина приостановлена"
-            },
-            "reading_delayed": {
-                "name": "Задержка измерения"
-            },
-            "temp_target": {
-                "name": "Временная цель активна",
-                "state_attributes": {
-                    "time_remaining": {
-                        "name": "Оставшееся время (минуты)"
-                    }
-                }
-            }
-        }
+    "error": {
+      "missing_file": "Запустите Token Generator или проверьте /config/carelink_logindata.json и повторите попытку.",
+      "invalid_file": "Выберите допустимый JSON-файл с данными для входа (до 64 КиБ). При необходимости создайте новый файл.",
+      "invalid_auth": "CareLink не удалось проверить данные. Проверьте значения или создайте новые данные для входа.",
+      "cannot_connect": "Сервис CareLink недоступен. Проверьте подключение и повторите попытку.",
+      "invalid_nightscout": "Введите корректный HTTP- или HTTPS-адрес и секретный ключ API. Удалите из адреса учётные данные, параметры запроса и фрагменты.",
+      "nightscout_unreachable": "Не удалось подключиться к Nightscout. Проверьте адрес сервера, секретный ключ API и сеть, затем повторите попытку.",
+      "unknown": "Настройка не завершена. Повторите попытку или проверьте журналы Home Assistant."
+    },
+    "abort": {
+      "already_configured": "Устройство уже настроено",
+      "reconfigure_successful": "Интеграция была успешно перенастроена."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Подача инсулина приостановлена"
+      },
+      "reading_delayed": {
+        "name": "Задержка измерения"
+      },
+      "temp_target": {
+        "name": "Временная цель активна",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Оставшееся время (минуты)"
+          }
+        }
+      }
+    }
+  }
 }

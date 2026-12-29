@@ -12,7 +12,7 @@ from custom_components.carelink import (
     UPLOADER,
     async_unload_entry,
 )
-from custom_components.carelink.config_flow import validate_input
+from custom_components.carelink.config_flow import validate_input, validate_nightscout
 from custom_components.carelink.parser import (
     get_active_notification,
     get_last_marker,
@@ -64,9 +64,8 @@ async def test_validation_and_unload_errors_are_private(caplog, monkeypatch):
     hass, entry = MagicMock(), MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     hass.data = {DOMAIN: {entry.entry_id: {CLIENT: client, UPLOADER: uploader}}}
-    await validate_input(
-        hass, {"nightscout_url": "https://example.invalid", "nightscout_api": "test"}
-    )
+    await validate_input(hass, {})
+    await validate_nightscout("https://example.invalid", "test")
     assert await async_unload_entry(hass, entry)
     assert caplog.text.count("Failed to close") == 4
     assert SAMPLE not in caplog.text

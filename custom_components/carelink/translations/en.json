@@ -1,59 +1,109 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Device is already configured",
-            "reconfigure_successful": "The integration has been reconfigured successfully."
-        },
-        "error": {
-            "cannot_connect": "Failed to connect",
-            "invalid_auth": "Invalid authentication",
-            "unknown": "Unexpected error"
-        },
-        "step": {
-            "user": {
-                "title": "Setup your Carelink account",
-                "description": "Run the external script to get the session information. These can be copied as a file into the Carelink Integration directory, or the values ??of the parameters can be entered into this mask. If you are logging in with a Carelink Care Partner account, please provide Patient ID. This should be the primary Carelink account username. The Scan Interval determines the number of seconds before the data is collected again.",
-                "data": {
-                    "scan_interval": "Scan Interval in seconds (30-300)",
-                    "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
-                    "cl_token": "Access Token (Optional)",
-                    "cl_refresh_token": "Refresh Token (Optional)",
-                    "cl_client_id": "Client ID (Optional)",
-                    "cl_client_secret": "Client Secret (Optional)",
-                    "cl_mag_identifier": "Mag Identifier (Optional)",
-                    "patientId": "Patient ID (Optional)",
-                    "nightscout_url": "Nightscout URL (Optional)",
-                    "nightscout_api": "Nightscout API Secret (Optional)"
-                }
-            },
-		    "reconfigure": {
-                "title": "Reconfigure Carelink",
-                "description": "Change the scan interval, reading delay or Nightscout connection.",
-                "data": {
-                    "scan_interval": "Scan Interval in seconds (30-300)",
-                    "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
-                    "nightscout_url": "Nightscout URL (Optional)",
-                    "nightscout_api": "Nightscout API Secret (Optional)"
-                }
-		    }
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sign in to CareLink",
+        "description": "Choose how to provide the login data you generated for this account.",
+        "menu_options": {
+          "shared": "Use the Token Generator file",
+          "upload": "Upload logindata.json",
+          "manual": "Enter login data manually"
         }
+      },
+      "shared": {
+        "title": "Use the Token Generator file",
+        "description": "After the Token Generator saves /config/carelink_logindata.json, continue to check it. You can try again after replacing the file.",
+        "data": {
+          "patientId": "Patient’s CareLink username",
+          "use_legacy_file": "Use the older custom_components/carelink/logindata.json file instead"
+        },
+        "data_description": {
+          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
+        }
+      },
+      "upload": {
+        "title": "Upload logindata.json",
+        "description": "Choose logindata.json on your device. Home Assistant removes the temporary upload after reading it.",
+        "data": {
+          "file": "logindata.json",
+          "patientId": "Patient’s CareLink username"
+        },
+        "data_description": {
+          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
+        }
+      },
+      "manual": {
+        "title": "Enter login data manually",
+        "description": "Copy the matching values from logindata.json. Enter client_secret and mag-identifier only if present.",
+        "data": {
+          "cl_token": "access_token",
+          "cl_refresh_token": "refresh_token",
+          "cl_client_id": "client_id",
+          "cl_client_secret": "client_secret",
+          "cl_mag_identifier": "mag-identifier",
+          "patientId": "Patient’s CareLink username"
+        },
+        "data_description": {
+          "patientId": "Care partners following several people should specify whom to follow. Leaving this blank selects the first active link."
+        }
+      },
+      "settings": {
+        "title": "Polling and uploads",
+        "description": "Choose how often to check CareLink. Enable Nightscout only if you want to send readings and treatments to your server.",
+        "data": {
+          "scan_interval": "Scan Interval in seconds (30-300)",
+          "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
+          "enable_nightscout": "Upload to Nightscout"
+        }
+      },
+      "reconfigure": {
+        "title": "Change CareLink settings",
+        "description": "Adjust polling or the reading delay. Turn off Nightscout to remove its saved connection details.",
+        "data": {
+          "scan_interval": "Scan Interval in seconds (30-300)",
+          "reading_delay_minutes": "Flag readings as delayed after (minutes, 1–1440)",
+          "enable_nightscout": "Upload to Nightscout"
+        }
+      },
+      "nightscout": {
+        "title": "Nightscout",
+        "description": "Enter both the server URL and API secret. To keep an existing connection, leave both fields blank.",
+        "data": {
+          "nightscout_url": "Nightscout URL",
+          "nightscout_api": "API secret"
+        }
+      }
     },
-    "entity": {
-        "binary_sensor": {
-            "pump_suspended": {
-                "name": "Pump suspended"
-            },
-            "reading_delayed": {
-                "name": "Reading delayed"
-            },
-            "temp_target": {
-                "name": "Temporary target active",
-                "state_attributes": {
-                    "time_remaining": {
-                        "name": "Time remaining (minutes)"
-                    }
-                }
-            }
-        }
+    "error": {
+      "missing_file": "Run the Token Generator or check /config/carelink_logindata.json, then try again.",
+      "invalid_file": "Choose a valid login JSON file (up to 64 KiB). Generate a new file if needed.",
+      "invalid_auth": "CareLink could not verify these credentials. Check the values or generate new login data.",
+      "cannot_connect": "Cannot reach CareLink. Check your connection and try again.",
+      "invalid_nightscout": "Enter both a valid HTTP or HTTPS server URL and its API secret. Omit credentials, query parameters and fragments from the URL.",
+      "nightscout_unreachable": "Cannot connect to Nightscout. Check the server URL, API secret and network, then try again.",
+      "unknown": "Setup could not finish. Try again or check the Home Assistant logs."
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "reconfigure_successful": "The integration has been reconfigured successfully."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pump suspended"
+      },
+      "reading_delayed": {
+        "name": "Reading delayed"
+      },
+      "temp_target": {
+        "name": "Temporary target active",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Time remaining (minutes)"
+          }
+        }
+      }
+    }
+  }
 }

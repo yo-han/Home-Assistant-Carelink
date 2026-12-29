@@ -1,59 +1,109 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Apparaat is al geconfigureerd",
-            "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd."
-        },
-        "error": {
-            "cannot_connect": "Verbinding mislukt",
-            "invalid_auth": "Ongeldige gebruikersnaam en/of wachtwoord",
-            "unknown": "Onverwacht probleem"
-        },
-        "step": {
-            "user": {
-                "title": "Configureer uw Carelink Account",
-                "description": "Voer het externe script uit om de sessie-informatie op te halen. Deze kunnen als bestand naar de Carelink Integration-directory worden gekopieerd, of de waarden van de parameters kunnen in dit masker worden ingevoerd. Als u inlogt met een Carelink Care Partner-account, geef dan uw patiënt-ID op. Dit moet de primaire gebruikersnaam van het Carelink-account zijn. Het Scaninterval bepaalt het aantal seconden voordat de gegevens opnieuw worden verzameld.",
-                "data": {
-                    "scan_interval": "Scaninterval in seconden (30-300)",
-                    "reading_delay_minutes": "Meting als vertraagd markeren na (minuten, 1–1440)",
-                    "cl_token": "Access Token (Optioneel)",
-                    "cl_refresh_token": "Refresh Token (Optioneel)",
-                    "cl_client_id": "Client ID (Optioneel)",
-                    "cl_client_secret": "Client Secret (Optioneel)",
-                    "cl_mag_identifier": "Mag Identifier (Optioneel)",
-                    "patientId": "Patient ID (Optioneel)",
-                    "nightscout_url": "Nightscout URL (Optioneel)",
-                    "nightscout_api": "Nightscout API Secret (Optioneel)"
-                }
-            },
-		    "reconfigure": {
-                "title": "Carelink opnieuw configureren",
-				"description": "Wijzig het scaninterval, de grens voor vertraagde metingen of de Nightscout-verbinding.",
-                "data": {
-                    "scan_interval": "Scaninterval in seconden (30-300)",
-                    "reading_delay_minutes": "Meting als vertraagd markeren na (minuten, 1–1440)",
-                    "nightscout_url": "Nightscout URL (Optioneel)",
-                    "nightscout_api": "Nightscout API Secret (Optioneel)"
-                }
-		    }
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aanmelden bij CareLink",
+        "description": "Kies hoe je de aanmeldgegevens voor dit account wilt aanleveren.",
+        "menu_options": {
+          "shared": "Het bestand van de Token Generator gebruiken",
+          "upload": "logindata.json uploaden",
+          "manual": "Aanmeldgegevens handmatig invoeren"
         }
+      },
+      "shared": {
+        "title": "Het bestand van de Token Generator gebruiken",
+        "description": "Ga verder zodra de Token Generator /config/carelink_logindata.json heeft opgeslagen. Na het vervangen van het bestand kun je het opnieuw laten controleren.",
+        "data": {
+          "patientId": "CareLink-gebruikersnaam van de patiënt",
+          "use_legacy_file": "Het oudere bestand custom_components/carelink/logindata.json gebruiken"
+        },
+        "data_description": {
+          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
+        }
+      },
+      "upload": {
+        "title": "logindata.json uploaden",
+        "description": "Kies logindata.json op je apparaat. Home Assistant verwijdert de tijdelijke upload na het inlezen.",
+        "data": {
+          "file": "logindata.json",
+          "patientId": "CareLink-gebruikersnaam van de patiënt"
+        },
+        "data_description": {
+          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
+        }
+      },
+      "manual": {
+        "title": "Aanmeldgegevens handmatig invoeren",
+        "description": "Neem de bijbehorende waarden over uit logindata.json. Vul client_secret en mag-identifier alleen in als ze in het bestand staan.",
+        "data": {
+          "cl_token": "access_token",
+          "cl_refresh_token": "refresh_token",
+          "cl_client_id": "client_id",
+          "cl_client_secret": "client_secret",
+          "cl_mag_identifier": "mag-identifier",
+          "patientId": "CareLink-gebruikersnaam van de patiënt"
+        },
+        "data_description": {
+          "patientId": "Volg je als zorgpartner meerdere mensen? Vul in wie je wilt volgen. Laat je dit leeg, dan wordt de eerste actieve koppeling gekozen."
+        }
+      },
+      "settings": {
+        "title": "Metingen ophalen en uploaden",
+        "description": "Kies hoe vaak Home Assistant CareLink controleert. Zet Nightscout alleen aan als je metingen en behandelingen naar je server wilt sturen.",
+        "data": {
+          "scan_interval": "Scaninterval in seconden (30-300)",
+          "reading_delay_minutes": "Meting als vertraagd markeren na (minuten, 1–1440)",
+          "enable_nightscout": "Uploaden naar Nightscout"
+        }
+      },
+      "reconfigure": {
+        "title": "CareLink-instellingen wijzigen",
+        "description": "Wijzig het scaninterval of de vertraging. Zet Nightscout uit om de opgeslagen verbindingsgegevens te verwijderen.",
+        "data": {
+          "scan_interval": "Scaninterval in seconden (30-300)",
+          "reading_delay_minutes": "Meting als vertraagd markeren na (minuten, 1–1440)",
+          "enable_nightscout": "Uploaden naar Nightscout"
+        }
+      },
+      "nightscout": {
+        "title": "Nightscout",
+        "description": "Vul het serveradres en het API-geheim in. Laat beide velden leeg om een bestaande verbinding te behouden.",
+        "data": {
+          "nightscout_url": "Nightscout-URL",
+          "nightscout_api": "API-geheim"
+        }
+      }
     },
-    "entity": {
-        "binary_sensor": {
-            "pump_suspended": {
-                "name": "Pomp gepauzeerd"
-            },
-            "reading_delayed": {
-                "name": "Meting vertraagd"
-            },
-            "temp_target": {
-                "name": "Tijdelijke streefwaarde actief",
-                "state_attributes": {
-                    "time_remaining": {
-                        "name": "Resterende tijd (minuten)"
-                    }
-                }
-            }
-        }
+    "error": {
+      "missing_file": "Start de Token Generator of controleer /config/carelink_logindata.json en probeer het opnieuw.",
+      "invalid_file": "Kies een geldig JSON-bestand met aanmeldgegevens (maximaal 64 KiB). Maak zo nodig een nieuw bestand.",
+      "invalid_auth": "CareLink kon de gegevens niet verifiëren. Controleer de waarden of maak nieuwe aanmeldgegevens aan.",
+      "cannot_connect": "CareLink is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
+      "invalid_nightscout": "Vul een geldig HTTP- of HTTPS-adres en het bijbehorende API-geheim in. Laat aanmeldgegevens, queryparameters en fragmenten weg uit de URL.",
+      "nightscout_unreachable": "Verbinding met Nightscout mislukt. Controleer het serveradres, het API-geheim en het netwerk en probeer het opnieuw.",
+      "unknown": "De installatie is mislukt. Probeer het opnieuw of controleer de logboeken van Home Assistant."
+    },
+    "abort": {
+      "already_configured": "Apparaat is al geconfigureerd",
+      "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "pump_suspended": {
+        "name": "Pomp gepauzeerd"
+      },
+      "reading_delayed": {
+        "name": "Meting vertraagd"
+      },
+      "temp_target": {
+        "name": "Tijdelijke streefwaarde actief",
+        "state_attributes": {
+          "time_remaining": {
+            "name": "Resterende tijd (minuten)"
+          }
+        }
+      }
+    }
+  }
 }

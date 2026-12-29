@@ -3,7 +3,7 @@
   "name": "carelink",
   "codeowners": ["@yo-han"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["file_upload"],
   "documentation": "https://github.com/yo-han/Home-Assistant-Carelink",
   "homekit": {},
   "iot_class": "cloud_polling",

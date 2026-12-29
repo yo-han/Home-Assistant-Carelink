@@ -68,17 +68,23 @@ If the setup form is closed, go to **Settings → Devices & services → Add int
 
 [![Start Carelink setup in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=carelink)
 
-- **Login data** — With `/config/carelink_logindata.json` in place, leave the token, client and MAG identifier fields empty. If you prefer manual entry, skip the file copy and enter the matching values from `logindata.json`.
-- **Patient ID** — If your care partner account follows multiple people, enter the patient's CareLink username. Leaving it blank selects the first active patient on the account.
-- **Scan interval** — Keep the default of 60 seconds or choose a value from 30 to 300 seconds.
-- **[Reading delay](#highlight-delayed-readings)** — Set how old a glucose reading can be before Home Assistant flags it. The default is 15 minutes.
-- **Nightscout** — For uploads, enter both the URL and the API secret. Otherwise leave both fields empty.
+Choose one sign-in method.
 
-Select **Submit** to connect your account.
+- **Use the Token Generator file** to read `/config/carelink_logindata.json`. If the file is missing or invalid, generate or replace it and submit the same step again. If Home Assistant finds the older `custom_components/carelink/logindata.json` file, you can select it explicitly instead.
+- **Upload logindata.json** to select a JSON file from your device (up to 64 KiB). Home Assistant removes the temporary upload after reading it. Keep the original file private.
+- **Enter login data manually** to copy `access_token`, `refresh_token` and `client_id` from the same file. Include `client_secret` and `mag-identifier` if present.
+
+Care partners following several people should enter the patient's CareLink username. Leaving it blank selects the first active patient on the account.
+
+After CareLink verifies your login, choose how often to check for readings (30–300 seconds, default 60) and when to [flag delayed readings](#highlight-delayed-readings) (1–1440 minutes, default 15).
+
+**Nightscout uploads are off by default.** To enable uploads, select **Upload to Nightscout** and enter both the URL and the API secret on the next screen. Submit to finish setup.
+
+To change these settings, go to **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Leave both Nightscout fields blank to keep an existing connection, or provide both values to replace it. Turn off uploads to remove the saved URL and secret.
 
 ### Other ways to get login data
 
-Use either method on a computer you trust. Copy the resulting `logindata.json` into your Home Assistant configuration folder as `carelink_logindata.json`, then continue with step 2 or go straight to step 3 if you've already installed the integration. Keep the file private.
+Use either method on a computer you trust. Keep the resulting `logindata.json` private. Install the integration in step 2 if needed, then upload the file or enter its values manually in step 3. To use the Token Generator file option instead, copy it into your Home Assistant configuration folder as `carelink_logindata.json`.
 
 #### Docker
 
@@ -109,13 +115,15 @@ Sign in to CareLink in Firefox and complete any CAPTCHA. The script writes `logi
 
 ### How the integration manages login data
 
-The shared file `/config/carelink_logindata.json` takes precedence over manually entered tokens. The integration copies it to `/config/carelink_logindata_<entry_id>.json` for each entry and refreshes the tokens automatically. If you generate a newer shared file, the integration picks it up. Older installations can still use `custom_components/carelink/logindata.json` as a fallback.
+The integration saves the login fields needed for automatic renewal in `/config/carelink_logindata_<entry_id>.json`. A new upload or manual setup uses only the credentials you supplied. The Token Generator option and older installations can still pick up a newer shared file for the same account.
+
+Removing the integration entry removes its private login file, selected person, Nightscout settings and local upload tracking data. The original shared and legacy files remain yours to manage.
 
 ## Nightscout
 
 The optional uploader requires **Nightscout 14.2.0 or later**. If you run an older version, upgrade Nightscout before updating this integration.
 
-Enter your Nightscout URL and API secret. The uploader computes the SHA-512 hash for the `API-SECRET` header.
+Enter your Nightscout URL and API secret. For a new or replacement destination, use the direct server URL without embedded credentials, query parameters or fragments. To keep an existing connection, leave both fields blank when reconfiguring. The uploader computes the SHA-512 hash for the `API-SECRET` header.
 
 **Before upgrading**, check your configured URL. If it redirects to another host, scheme or port, set the final Nightscout URL directly in **Settings → Devices & services → Carelink → Reconfigure**. Include the correct scheme and port. Uploads stop at redirects to a different destination. Redirects within the same scheme, host and port continue to work. A direct URL needs no change.
 

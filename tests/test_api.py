@@ -292,3 +292,75 @@ class TestProcessTokenFile:
             result = await mock_carelink_client._process_token_file(str(token_file))
 
         assert result is None
+
+
+@pytest.mark.parametrize("kind", ["profile", "refresh", "readings"])
+@pytest.mark.parametrize(
+    "target,allowed",
+    [
+        ("/next", True),
+        ("https://login.invalid:443/next", True),
+        ("https://other.invalid/next", False),
+        ("http://login.invalid/next", False),
+        ("https://login.invalid:8040/next", False),
+    ],
+)
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+async def test_carelink_redirect_credentials_and_body_stay_on_origin(
+    mock_carelink_client, kind, target, allowed, status
+):
+    """Keep the HTTP redirect semantics without forwarding sensitive requests."""
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(status, headers={"Location": target})
+        return httpx.Response(200)
+
+    client = mock_carelink_client
+    url = "https://login.invalid/initial"
+    headers = {"mag-identifier": "sample"}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client._async_client = http
+        if kind == "profile":
+            response = await client.fetch_async(
+                url, {**headers, "Authorization": "Bearer local-test"}
+            )
+        elif kind == "refresh":
+            response = await client.post_async(
+                url, headers, {"refresh_token": "sample"}
+            )
+        else:
+            response = await client.post_async(url, headers, '{"patientId":"test"}')
+    assert response.status_code == (200 if allowed else status)
+    assert len(requests) == (2 if allowed else 1)
+    assert requests[0].method == ("GET" if kind == "profile" else "POST")
+    for i, request in enumerate(requests):
+        assert request.url.host == "login.invalid"
+        assert request.headers["mag-identifier"] == "sample"
+        as_get = i and status in (301, 302, 303)
+        assert request.method == ("GET" if as_get else requests[0].method)
+        assert request.content == (b"" if as_get else requests[0].content)
+
+
+async def test_anonymous_carelink_discovery_can_redirect_to_regional_provider(
+    mock_carelink_client,
+):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                307, headers={"Location": "https://region.invalid/config"}
+            )
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        mock_carelink_client._async_client = http
+        response = await mock_carelink_client.fetch_async(
+            "https://discovery.invalid/config", headers={"Accept": "application/json"}
+        )
+    assert response.status_code == 200
+    assert [r.url.host for r in requests] == ["discovery.invalid", "region.invalid"]

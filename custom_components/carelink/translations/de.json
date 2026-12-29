@@ -1,41 +1,91 @@
 {
   "config": {
-    "abort": {
-      "already_configured": "Gerät ist bereits konfiguriert",
-      "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert."
-    },
-    "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen",
-      "invalid_auth": "Ungültiger Token",
-      "unknown": "Unerwartetes Problem"
-    },
     "step": {
       "user": {
-        "title": "Konfigurieren Sie Ihr Carelink-Konto",
-        "description": "Führen Sie das externe Script aus, um die Session Informationen zu erhalten. Diese können als Datei in das Verzeichnis der Carelink Integration kopiert werden, oder die Werte der Parameter können in diese Maske eingegben werden. Wenn Sie sich mit einem Carelink Care Partner-Konto anmelden, geben Sie bitte die Patienten-ID an. Diese sollte der Benutzername des primären Carelink-Kontos sein. Der Scan Intervall bestimmt die Zeit in Sekunden bevor die Daten erneut gesammelt werden.",
+        "title": "Bei CareLink anmelden",
+        "description": "Wie möchtest du die erzeugten Anmeldedaten für dieses Konto bereitstellen?",
+        "menu_options": {
+          "shared": "Datei des Token Generators verwenden",
+          "upload": "logindata.json hochladen",
+          "manual": "Anmeldedaten manuell eingeben"
+        }
+      },
+      "shared": {
+        "title": "Datei des Token Generators verwenden",
+        "description": "Fahre fort, sobald der Token Generator /config/carelink_logindata.json gespeichert hat. Nach dem Ersetzen der Datei kannst du sie erneut prüfen.",
+        "data": {
+          "patientId": "CareLink-Benutzername des Patienten",
+          "use_legacy_file": "Stattdessen die ältere Datei custom_components/carelink/logindata.json verwenden"
+        },
+        "data_description": {
+          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
+        }
+      },
+      "upload": {
+        "title": "logindata.json hochladen",
+        "description": "Wähle logindata.json auf deinem Gerät. Home Assistant löscht die temporäre Datei nach dem Einlesen.",
+        "data": {
+          "file": "logindata.json",
+          "patientId": "CareLink-Benutzername des Patienten"
+        },
+        "data_description": {
+          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
+        }
+      },
+      "manual": {
+        "title": "Anmeldedaten manuell eingeben",
+        "description": "Übernimm die passenden Werte aus logindata.json. Gib client_secret und mag-identifier nur ein, wenn sie in der Datei stehen.",
+        "data": {
+          "cl_token": "access_token",
+          "cl_refresh_token": "refresh_token",
+          "cl_client_id": "client_id",
+          "cl_client_secret": "client_secret",
+          "cl_mag_identifier": "mag-identifier",
+          "patientId": "CareLink-Benutzername des Patienten"
+        },
+        "data_description": {
+          "patientId": "Wenn du als Pflegepartner mehrere Personen betreust, gib die gewünschte Person an. Ohne Angabe wird die erste aktive Verknüpfung verwendet."
+        }
+      },
+      "settings": {
+        "title": "Abfragen und Uploads",
+        "description": "Wähle, wie oft CareLink abgefragt wird. Aktiviere Nightscout nur, wenn du Messwerte und Behandlungen an deinen Server senden möchtest.",
         "data": {
           "scan_interval": "Scan Intervall in Sekunden (30-300)",
           "reading_delay_minutes": "Messwert als verzögert markieren nach (Minuten, 1–1440)",
-          "cl_token": "Access Token (optional)",
-          "cl_refresh_token": "Refresh Token (optional)",
-          "cl_client_id": "Client ID (optional)",
-          "cl_client_secret": "Client Secret (optional)",
-          "cl_mag_identifier": "Mag Identifier (optional)",
-          "patientId": "Patienten-ID (optional)",
-          "nightscout_url": "Nightscout URL (optional)",
-          "nightscout_api": "Nightscout API Secret (optional)"
+          "enable_nightscout": "Zu Nightscout hochladen"
         }
       },
       "reconfigure": {
-		"title": "Carelink neu konfigurieren",
-		"description": "Ändern Sie das Abfrageintervall, den Grenzwert für verzögerte Messwerte oder die Nightscout-Verbindung.",
+        "title": "CareLink-Einstellungen ändern",
+        "description": "Passe das Abfrageintervall oder die Verzögerung an. Deaktiviere Nightscout, um die gespeicherten Verbindungsdaten zu löschen.",
         "data": {
           "scan_interval": "Scan Intervall in Sekunden (30-300)",
           "reading_delay_minutes": "Messwert als verzögert markieren nach (Minuten, 1–1440)",
-          "nightscout_url": "Nightscout URL (optional)",
-          "nightscout_api": "Nightscout API Secret (optional)"
-		}
+          "enable_nightscout": "Zu Nightscout hochladen"
+        }
+      },
+      "nightscout": {
+        "title": "Nightscout",
+        "description": "Gib Server-URL und API-Geheimnis ein. Lasse beide Felder leer, um eine vorhandene Verbindung beizubehalten.",
+        "data": {
+          "nightscout_url": "Nightscout-URL",
+          "nightscout_api": "API-Geheimnis"
+        }
       }
+    },
+    "error": {
+      "missing_file": "Starte den Token Generator oder überprüfe /config/carelink_logindata.json und versuche es erneut.",
+      "invalid_file": "Wähle eine gültige JSON-Datei mit Anmeldedaten (bis zu 64 KiB). Erstelle bei Bedarf eine neue Datei.",
+      "invalid_auth": "CareLink konnte die Anmeldedaten nicht bestätigen. Überprüfe die Werte oder erstelle neue Anmeldedaten.",
+      "cannot_connect": "CareLink ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
+      "invalid_nightscout": "Gib eine gültige HTTP- oder HTTPS-Adresse und das API-Geheimnis ein. Entferne Anmeldedaten, Abfrageparameter und Fragmente aus der URL.",
+      "nightscout_unreachable": "Nightscout ist nicht erreichbar. Prüfe Server-URL, API-Geheimnis und Netzwerk und versuche es erneut.",
+      "unknown": "Die Einrichtung ist fehlgeschlagen. Versuche es erneut oder prüfe die Home Assistant-Protokolle."
+    },
+    "abort": {
+      "already_configured": "Gerät ist bereits konfiguriert",
+      "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert."
     }
   },
   "entity": {

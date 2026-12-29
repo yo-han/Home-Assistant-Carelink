@@ -23,9 +23,9 @@ import base64
 import json
 import logging
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
-
-import aiofiles
+from pathlib import Path
 
 try:
     import httpx
@@ -53,10 +53,53 @@ CARELINK_CONFIG_URL = (
 # Minimum app version the Cumulus display/message endpoint accepts in the request body
 CARELINK_APP_VERSION = "3.8"
 AUTH_ERROR_CODES = [401, 403]
+MAX_LOGIN_FILE_BYTES = 64 * 1024
 
 DEBUG = False
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def login_fields(data):
+    """Keep only the fields needed for Auth0 or MAG sign-in and renewal."""
+    if not isinstance(data, dict):
+        raise TypeError
+    required = ("access_token", "refresh_token", "client_id")
+    credentials = {}
+    for key in (*required, "client_secret", "mag-identifier"):
+        value = data.get(key)
+        if key not in required and value in (None, ""):
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError
+        credentials[key] = value.strip()
+    return credentials
+
+
+def read_login_file(filename, *, limit=False):
+    """Bound untrusted imports while preserving existing local login files."""
+    with Path(filename).open("rb") as file:
+        contents = file.read(MAX_LOGIN_FILE_BYTES + 1 if limit else -1)
+    if limit and len(contents) > MAX_LOGIN_FILE_BYTES:
+        raise ValueError
+    return login_fields(json.loads(contents.decode("utf-8-sig")))
+
+
+def save_login_data(filename, data):
+    """Replace a private credential file atomically, including after token rotation."""
+    path = Path(filename)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, mode="w", delete=False
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(data, file, indent=4)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def redacted_exception(error: Exception) -> Exception:
@@ -74,6 +117,37 @@ def printdbg(msg):
 
 class CarelinkUnavailable(Exception):
     """CareLink could not complete a request. A later poll can retry."""
+
+
+async def same_origin_request(client, method, url, headers, params, **body):
+    """Check each destination before following HTTPX's prepared redirect."""
+    origin = httpx.URL(url)
+    send = client.get if method == "GET" else client.post
+    response = await send(
+        origin,
+        headers=headers,
+        params=params,
+        **body,
+        follow_redirects=False,
+        timeout=30,
+    )
+    for _ in range(client.max_redirects):
+        if (
+            response.status_code not in (301, 302, 303, 307, 308)
+            or not response.next_request
+        ):
+            return response
+        target = response.next_request.url
+        if (target.scheme, target.raw_host, target.port) != (
+            origin.scheme,
+            origin.raw_host,
+            origin.port,
+        ) or (target.userinfo and target.userinfo != origin.userinfo):
+            return response
+        response = await client.send(response.next_request, follow_redirects=False)
+    if response.next_request:
+        raise httpx.TooManyRedirects("Too many redirects", request=response.request)
+    return response
 
 
 class CarelinkClient:
@@ -98,6 +172,9 @@ class CarelinkClient:
         self.__client_secret = client_secret
         self.__mag_identifier = mag_identifier
         self.__token_data = None
+        self.login_source = None
+        self.__validation_only = False
+        self.__checking_shared = False
         # helper token data
         self.__auth_token_validto = None
         self.__refresh_attempted = False
@@ -138,6 +215,16 @@ class CarelinkClient:
             "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; Nexus 5X Build/QQ3A.200805.001)",
         }
 
+    def use_login_data(self, data):
+        """Validate one candidate without reading or writing any credential files."""
+        self.__token_data = login_fields(data)
+        self.__validation_only = True
+
+    @property
+    def login_data(self):
+        """Return the validated candidate, including any token rotation."""
+        return login_fields(self.__token_data)
+
     async def async_client(self):
         """Return the httpx client."""
         if not self._async_client:
@@ -151,30 +238,21 @@ class CarelinkClient:
             self._async_client = None
 
     async def fetch_async(self, url, headers, params=None):
-        """Perform an async get request."""
+        """Keep discovery anonymous even when it redirects to another region."""
         client = await self.async_client()
-        response = await client.get(
-            url,
-            headers=headers,
-            params=params,
-            follow_redirects=True,
-            timeout=30,
-        )
-        return response
+        if not {"authorization", "mag-identifier"}.intersection(
+            key.lower() for key in headers
+        ):
+            return await client.get(
+                url, headers=headers, params=params, follow_redirects=True, timeout=30
+            )
+        return await same_origin_request(client, "GET", url, headers, params)
 
     async def post_async(self, url, headers, data=None, params=None):
-        """Perform an async post request."""
+        """Send form or JSON data and limit redirects to the original destination."""
         client = await self.async_client()
         body = {"content": data} if isinstance(data, str) else {"data": data}
-        response = await client.post(
-            url,
-            headers=headers,
-            params=params,
-            **body,
-            follow_redirects=True,
-            timeout=30,
-        )
-        return response
+        return await same_origin_request(client, "POST", url, headers, params, **body)
 
     async def __get_data(self, path, query_params, request_body):
         printdbg("__get_data()")
@@ -221,6 +299,10 @@ class CarelinkClient:
                 raise CarelinkUnavailable
             if not await self.__refresh_token(self.__session_config, self.__token_data):
                 return None
+            # These candidates have no saved renewal to retry on the next poll.
+            # The refresh-attempt guard above bounds this to one extra request.
+            if self.__validation_only or self.__checking_shared:
+                return await self.__get_data(path, query_params, request_body)
         except (httpx.RequestError, ValueError) as error:
             printdbg(f"CareLink request failed: {type(error).__name__}")
         raise CarelinkUnavailable
@@ -384,9 +466,8 @@ class CarelinkClient:
         self.__auth_token_validto = token_dt
         return payload_json
 
-    async def __execute_init_procedure(self):
+    async def __execute_init_procedure(self, token_data):
         printdbg("__execute_init_procedure()")
-        token_data = await self._process_token_file(self.__auth_file_path)
         if token_data != self.__token_data:
             self.__token_rejected = False
         self.__token_data = token_data
@@ -455,13 +536,14 @@ class CarelinkClient:
                     or not updated["refresh_token"].strip()
                 ):
                     raise CarelinkUnavailable
-                if not await self._get_access_token_payload(updated):
+                if not await self._same_account(token_data, updated):
                     raise CarelinkUnavailable
                 if self.__auth_token_validto <= datetime.now(tz=UTC):
                     raise CarelinkUnavailable
                 self.__token_data = updated
                 self.__token_rejected = False
-                await self._write_token_file(updated, self.__auth_file_path)
+                if not self.__validation_only and not self.__checking_shared:
+                    await self._write_token_file(updated, self.__auth_file_path)
                 return True
             printdbg(f"Token refresh failed (HTTP {response.status_code})")
             if response.status_code in (400, *AUTH_ERROR_CODES):
@@ -508,160 +590,121 @@ class CarelinkClient:
             self.__refresh_attempted = False
 
     async def _write_token_file(self, obj, filename):
-        printdbg(f"_write_token_file() -> {filename}")
         try:
-            directory = os.path.dirname(filename)
-            if directory:
-                await asyncio.to_thread(os.makedirs, directory, exist_ok=True)
-            async with aiofiles.open(filename, "w") as f:
-                await f.write(json.dumps(obj, indent=4))
-            printdbg("Token file written successfully")
+            await asyncio.to_thread(save_login_data, filename, obj)
             return True
         except OSError as error:
-            printdbg(f"ERROR: Failed to write token file {filename}: {error}")
+            _LOGGER.warning(
+                "Failed to save CareLink login data", exc_info=redacted_exception(error)
+            )
             return False
 
-    def _has_required_token_fields(self, token_data):
-        if token_data is None:
+    async def _same_account(self, current, candidate):
+        """Match account and country before accepting replacement credentials."""
+        old = await self._get_access_token_payload(current)
+        new = await self._get_access_token_payload(candidate)
+        if old is None or new is None:
             return False
-        required_fields = ["access_token", "refresh_token", "client_id"]
-        return all(field in token_data for field in required_fields)
-
-    async def _load_shared_seed_if_newer(self, filename):
-        try:
-            shared_mtime = os.path.getmtime(self.__shared_auth_file_path)
-            entry_mtime = os.path.getmtime(filename)
-        except FileNotFoundError:
-            return None
-        except OSError as error:
-            printdbg(f"ERROR: failed checking token file timestamps: {error}")
-            return None
-
-        if shared_mtime <= entry_mtime:
-            return None
-
-        try:
-            async with aiofiles.open(self.__shared_auth_file_path, mode="r") as f:
-                token_data = json.loads(await f.read())
-        except FileNotFoundError:
-            return None
-        except (OSError, json.JSONDecodeError) as error:
-            printdbg(f"ERROR: failed parsing shared token file: {error}")
-            return None
-
-        if not self._has_required_token_fields(token_data):
-            printdbg("ERROR: shared token file is missing required fields")
-            return None
-
-        printdbg(
-            "Shared token file is newer than entry-specific file; using shared seed"
+        previous = old["token_details"]
+        replacement = new["token_details"]
+        return (
+            previous["preferred_username"] == replacement["preferred_username"]
+            and previous["country"].upper() == replacement["country"].upper()
         )
-        return token_data
+
+    async def _load_shared_seed_if_newer(self, filename, current):
+        if self.login_source not in (None, "shared") or not current:
+            return None
+        try:
+            shared_mtime = await asyncio.to_thread(
+                os.path.getmtime, self.__shared_auth_file_path
+            )
+            entry_mtime = await asyncio.to_thread(os.path.getmtime, filename)
+            if shared_mtime <= entry_mtime:
+                return None
+            seed = await asyncio.to_thread(
+                read_login_file, self.__shared_auth_file_path
+            )
+        except FileNotFoundError:
+            return None
+        except (OSError, TypeError, ValueError, RecursionError):
+            printdbg("Unable to read the shared login file")
+            return None
+        if await self._same_account(current, seed):
+            return seed
+        return None
 
     async def _process_token_file(self, filename):
-        printdbg("_process_token_file()")
-        token_data = None
-        file_exists = False
-        used_legacy = False
-        used_shared = False
+        """Only legacy entries can fall back to a file they did not select."""
         try:
-            async with aiofiles.open(filename, mode="r") as f:
-                token_data = json.loads(await f.read())
-                file_exists = True
-                shared_seed = await self._load_shared_seed_if_newer(filename)
-                if shared_seed is not None:
-                    token_data = shared_seed
-                    used_shared = True
+            return await asyncio.to_thread(read_login_file, filename)
         except FileNotFoundError:
-            printdbg(f"Entry-specific auth file {filename} does not exist.")
-            # Try shared location first (token generator add-on writes here)
-            try:
-                async with aiofiles.open(self.__shared_auth_file_path, mode="r") as f:
-                    token_data = json.loads(await f.read())
-                    file_exists = True
-                    used_shared = True
-                    printdbg(
-                        f"Found shared token file at: {self.__shared_auth_file_path}"
-                    )
-            except FileNotFoundError:
-                printdbg(
-                    f"Shared auth file {self.__shared_auth_file_path} does not exist."
-                )
-            except (OSError, json.JSONDecodeError) as error:
-                printdbg(f"ERROR: failed parsing shared token file: {error}")
-            # Try legacy location as fallback (old installations)
-            if not file_exists:
-                try:
-                    async with aiofiles.open(
-                        self.__legacy_auth_file_path, mode="r"
-                    ) as f:
-                        token_data = json.loads(await f.read())
-                        file_exists = True
-                        used_legacy = True
-                        printdbg(
-                            f"Found token file at legacy location: {self.__legacy_auth_file_path}"
-                        )
-                except FileNotFoundError:
-                    printdbg(
-                        f"Legacy auth file {self.__legacy_auth_file_path} also does not exist."
-                    )
-                except (OSError, json.JSONDecodeError) as error:
-                    printdbg(f"ERROR: failed parsing legacy token file: {error}")
-        except (OSError, json.JSONDecodeError) as error:
-            printdbg(f"ERROR: failed parsing token file {filename}: {error}")
-            file_exists = True  # File exists but failed to parse
+            if self.login_source is not None:
+                return None
+        except (OSError, TypeError, ValueError, RecursionError):
+            printdbg("Unable to read CareLink login data")
+            return None
 
-        if file_exists:
-            cfg_complete = True
-            if token_data is not None and not self._has_required_token_fields(
-                token_data
-            ):
-                for field in ["access_token", "refresh_token", "client_id"]:
-                    if field not in token_data:
-                        printdbg(f"ERROR: field {field} is missing from token file")
-                cfg_complete = False
-            if not cfg_complete:
-                token_data = None
-            elif token_data is not None and (used_legacy or used_shared):
-                # Copy token from legacy/shared location to new location for future use
-                printdbg(f"Copying token from fallback location to {filename}")
-                await self._write_token_file(token_data, filename)
-        else:
-            if (
-                self.__carelink_access_token
-                and self.__carelink_refresh_token
-                and self.__client_id
-            ):
-                printdbg("Found static configuration. Create Authentificaiton file.")
-                token_data = {
+        # Older entries can have manual fields and a file. Never let obsolete
+        # form values override a working private file or switch accounts.
+        try:
+            static = login_fields(
+                {
                     "access_token": self.__carelink_access_token,
                     "refresh_token": self.__carelink_refresh_token,
                     "client_id": self.__client_id,
+                    "client_secret": self.__client_secret,
+                    "mag-identifier": self.__mag_identifier,
                 }
-                if self.__client_secret:
-                    token_data["client_secret"] = self.__client_secret
-                if self.__mag_identifier:
-                    token_data["mag-identifier"] = self.__mag_identifier
-                await self._write_token_file(token_data, filename)
-            else:
-                printdbg("ERROR: No sufficient configuration found")
-        return token_data
+            )
+        except ValueError:
+            static = None
+        for path in (self.__shared_auth_file_path, self.__legacy_auth_file_path):
+            if path == filename:
+                continue
+            try:
+                credentials = await asyncio.to_thread(read_login_file, path)
+            except FileNotFoundError:
+                continue
+            except (OSError, TypeError, ValueError, RecursionError):
+                printdbg("Unable to read fallback CareLink login data")
+                continue
+            if static and not await self._same_account(static, credentials):
+                continue
+            await self._write_token_file(credentials, filename)
+            return credentials
 
-    # Authentication methods
+        if static:
+            await self._write_token_file(static, filename)
+        return static
+
     async def login(self):
         """Return False for invalid credentials and raise CarelinkUnavailable on outages."""
         self.__refresh_attempted = False
-        if self.__initialized:
-            shared_seed = await self._load_shared_seed_if_newer(self.__auth_file_path)
-            if shared_seed is not None:
-                await self._write_token_file(shared_seed, self.__auth_file_path)
-                self.__session_role = None
-                self.__session_username = None
-                self.__session_config = None
-                self.__session_country = None
-                self.__initialized = False
+        if self.__validation_only:
+            self.__initialized = await self.__execute_init_procedure(self.__token_data)
+            return self.__initialized
+
+        current = self.__token_data
         if not self.__initialized:
-            self.__initialized = await self.__execute_init_procedure()
+            current = await self._process_token_file(self.__auth_file_path)
+        seed = await self._load_shared_seed_if_newer(self.__auth_file_path, current)
+        if seed is not None:
+            # Keep the working file intact until the new session is accepted.
+            self.__initialized = False
+            self.__checking_shared = True
+            try:
+                if not await self.__execute_init_procedure(seed):
+                    return False
+                if not await self._write_token_file(
+                    self.__token_data, self.__auth_file_path
+                ):
+                    raise CarelinkUnavailable
+                self.__initialized = True
+            finally:
+                self.__checking_shared = False
+        elif not self.__initialized:
+            self.__initialized = await self.__execute_init_procedure(current)
         return self.__initialized
 
     def run_in_console(self):
