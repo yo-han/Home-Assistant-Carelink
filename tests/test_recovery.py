@@ -2090,6 +2090,19 @@ async def test_status_recovery_and_entry_isolation(
             assert other_state("refresh_status").state == "success"
             assert other_state("nightscout_status").state == "disabled"
             assert len(requests) == 8
+            # A second failed poll does not notify HA coordinator listeners.
+            # Do not attempt an upload for a report that cannot be parsed.
+            online = False
+            responses["/display/message"] = {
+                "patientData": {**raw, "averageSG": "invalid"}
+            }
+            await coord.async_refresh()
+            assert state("refresh_status").state == coord.refresh_status == "failure"
+            assert state("nightscout_status").state == coord.nightscout_status
+            assert coord.nightscout_status == "no_new_records"
+            assert state("last_sg_mgdl").state == "unavailable"
+            assert len(requests) == 8
+            online = True
             responses["/display/message"] = good
             raw["sgs"][0]["sg"] = 125
             await coord.async_refresh()
@@ -2097,7 +2110,7 @@ async def test_status_recovery_and_entry_isolation(
             assert state("nightscout_status").state == "success"
             assert state("last_sg_mgdl").state == "125"
             assert len(requests) == 10
-            assert sum(path == "/display/message" for path, _ in carelink_requests) == 7
+            assert sum(path == "/display/message" for path, _ in carelink_requests) == 8
 
 
 async def test_unexpected_upload_error_is_private(coordinator, caplog):

@@ -206,6 +206,7 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             recent_data = response.get("patientData", response) or {}
             timezone = resolve_timezone(recent_data)
+            data = parse_data(recent_data, timezone)
             if self.uploader:
                 try:
                     self.nightscout_status = await self.uploader.send_recent_data(
@@ -217,7 +218,6 @@ class CarelinkCoordinator(DataUpdateCoordinator):
                         "Nightscout upload failed", exc_info=redacted_exception(error)
                     )
 
-            data = parse_data(recent_data, timezone)
             _LOGGER.debug("Parsed %d CareLink fields", len(data))
             return data
         except (CarelinkSelectionRequired, CarelinkLinkUnavailable) as error:
