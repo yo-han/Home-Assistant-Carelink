@@ -13,7 +13,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 
 from . import close_client, create_client
-from .api import redacted_exception
+from .api import CarelinkUnavailable, redacted_exception
 from .const import DOMAIN, SCAN_INTERVAL
 from .nightscout_uploader import NightscoutUploader
 
@@ -31,17 +31,22 @@ _AUTH_FIELDS = (
 _NIGHTSCOUT_FIELDS = ("nightscout_url", "nightscout_api")
 
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> None:
+async def validate_input(
+    hass: HomeAssistant, data: dict[str, Any], entry_id: str | None = None
+) -> None:
     """Normalize optional settings and verify the configured connections."""
     for field in _AUTH_FIELDS + _NIGHTSCOUT_FIELDS:
         data.setdefault(field, None)
 
-    client = create_client(data, hass.config.path())
-    try:
-        if not await client.login():
-            raise InvalidAuth
-    finally:
-        await close_client(client, "CareLink client during validation")
+    # Reconfiguring a running entry only changes Nightscout and the interval.
+    # A second login could rotate the credentials behind the active client's back.
+    if entry_id is None or entry_id not in hass.data.get(DOMAIN, {}):
+        client = create_client(data, hass.config.path(), entry_id)
+        try:
+            if not await client.login():
+                raise InvalidAuth
+        finally:
+            await close_client(client, "CareLink client during validation")
 
     url = data["nightscout_url"]
     secret = data["nightscout_api"]
@@ -92,11 +97,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         ] = vol.All(vol.Coerce(int), vol.Range(min=30, max=300))
         return vol.Schema(schema)
 
-    async def _validate(self, data: dict[str, Any]) -> dict[str, str]:
+    async def _validate(
+        self, data: dict[str, Any], entry_id: str | None = None
+    ) -> dict[str, str]:
         """Map connection failures to the same form errors in both steps."""
         try:
-            await validate_input(self.hass, data)
-        except CannotConnect:
+            await validate_input(self.hass, data, entry_id)
+        except (CannotConnect, CarelinkUnavailable):
             return {"base": "cannot_connect"}
         except InvalidAuth:
             return {"base": "invalid_auth"}
@@ -130,7 +137,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             full_config = {**entry.data, **user_input}
-            errors = await self._validate(full_config)
+            errors = await self._validate(full_config, entry.entry_id)
             if not errors:
                 return self.async_update_reload_and_abort(entry, data=full_config)
         return self.async_show_form(

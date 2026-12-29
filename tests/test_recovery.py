@@ -1,0 +1,323 @@
+"""Exercise login and polling with real HA coordination and simulated HTTP."""
+
+import base64
+import json
+import os
+from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers.update_coordinator import UpdateFailed
+
+from custom_components.carelink import (
+    CarelinkCoordinator,
+    config_flow,
+    const,
+    create_client,
+)
+from custom_components.carelink.api import CARELINK_CONFIG_URL
+
+
+def token_with_payload(**payload):
+    encoded = (
+        base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    )
+    return f"test.{encoded}.test"
+
+
+@pytest.fixture
+async def service(tmp_path, mock_token_data, mock_recent_data):
+    """Provide one session with replaceable responses at each step."""
+    (tmp_path / "carelink_logindata.json").write_text(json.dumps(mock_token_data))
+    client = create_client({}, str(tmp_path), "sample")
+    responses = {
+        "discovery": {
+            "supportedCountries": [{"NL": {"region": "EU"}}],
+            "CP": [
+                {
+                    "region": "EU",
+                    "UseSSOConfiguration": "MAGConfiguration",
+                    "MAGConfiguration": "https://config.invalid/sso",
+                    "baseUrlCareLink": "https://cp.invalid",
+                    "baseUrlCumulus": "https://data.invalid",
+                }
+            ],
+        },
+        "/sso": {
+            "server": {"hostname": "identity.invalid", "port": 443, "prefix": ""},
+            "system_endpoints": {"token_endpoint_path": "/token"},
+        },
+        "/users/me": {"role": "CARE_PARTNER_OUS"},
+        "/links/patients": [{"status": "ACTIVE", "username": "selected"}],
+        "/display/message": {"patientData": mock_recent_data},
+        "/token": mock_token_data,
+    }
+    requests = []
+
+    def respond(request):
+        key = (
+            "discovery" if str(request.url) == CARELINK_CONFIG_URL else request.url.path
+        )
+        requests.append((key, request))
+        result = responses[key]
+        if isinstance(result, Exception):
+            raise result
+        if isinstance(result, int):
+            return httpx.Response(result)
+        return httpx.Response(200, json=result)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client._async_client = http
+        yield client, responses, requests
+
+
+@pytest.fixture
+async def coordinator(service, tmp_path):
+    client, _, _ = service
+    hass = HomeAssistant(str(tmp_path))
+    entry = MagicMock(entry_id="sample", state=ConfigEntryState.SETUP_IN_PROGRESS)
+    hass.data[const.DOMAIN] = {
+        entry.entry_id: {const.CLIENT: client, const.UPLOADER: AsyncMock()}
+    }
+    coordinator = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+    yield coordinator
+    await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "fault"),
+    [
+        ("discovery", 503),
+        ("/sso", 503),
+        (
+            "/sso",
+            {"server": {"hostname": "identity.invalid", "port": 443, "prefix": ""}},
+        ),
+        ("/users/me", 503),
+        ("/users/me", httpx.ReadTimeout("sample")),
+        ("/users/me", {}),
+        ("/links/patients", 503),
+        ("/links/patients", []),
+        ("/links/patients", [{"status": "INACTIVE", "username": "other"}]),
+        ("/links/patients", [{"status": "ACTIVE", "username": ""}]),
+        ("/display/message", 503),
+    ],
+)
+async def test_setup_retry(coordinator, service, endpoint, fault):
+    """Failed setup must defer both platforms and the first upload."""
+    _, responses, requests = service
+    good = responses[endpoint]
+    responses[endpoint] = fault
+    with pytest.raises(ConfigEntryNotReady) as failure:
+        await coordinator.async_config_entry_first_refresh()
+    assert isinstance(failure.value.__cause__, UpdateFailed)
+    assert requests[-1][0] == endpoint
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    responses[endpoint] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+    assert [path for path, _ in requests].count(endpoint) == 2
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "status"),
+    [("/users/me", 401), ("/display/message", 403)],
+)
+async def test_rejected_token_is_renewed_once(coordinator, service, endpoint, status):
+    _, responses, requests = service
+    good = responses[endpoint]
+    rotated = responses["/token"]["access_token"] + "-rotated"
+    responses["/token"] = {**responses["/token"], "access_token": rotated}
+    responses[endpoint] = status
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+    responses[endpoint] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert [path for path, _ in requests].count("/token") == 1
+    assert requests[-1][1].headers["authorization"] == "Bearer " + rotated
+    for path, request in requests:
+        if path in ("discovery", "/sso"):
+            assert "authorization" not in request.headers
+            assert "mag-identifier" not in request.headers
+
+
+async def test_poll_recovery(coordinator, service):
+    _, responses, _ = service
+    await coordinator.async_refresh()
+    assert coordinator.data["last_sg_mgdl"] == 120
+    coordinator.uploader.send_recent_data.reset_mock()
+    good = responses["/display/message"]
+    responses["/display/message"] = 503
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    assert coordinator.data["last_sg_mgdl"] == 120
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    good["patientData"]["sgs"][0]["sg"] = 125
+    responses["/display/message"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 125
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "code", "reason"),
+    [
+        ("/users/me", 503, "cannot_connect"),
+        ("/users/me", 401, "invalid_auth"),
+        ("/links/patients", 401, "invalid_auth"),
+    ],
+)
+async def test_setup_form_error(service, monkeypatch, endpoint, code, reason):
+    client, responses, _ = service
+    responses[endpoint] = code
+    responses["/token"] = 400
+    monkeypatch.setattr(config_flow, "create_client", lambda *args: client)
+    flow = config_flow.ConfigFlow()
+    flow.hass = MagicMock()
+    assert await flow._validate({}) == {"base": reason}
+
+
+@pytest.mark.parametrize("provider", ["mag", "flat", "auth0"])
+async def test_expired_token_recovers_after_outage(
+    provider, coordinator, service, mock_token_data, tmp_path
+):
+    """Cover both token-generator formats and older flat MAG discovery data."""
+    _, responses, requests = service
+    sso = responses["/sso"]
+    if provider == "mag":
+        sso["oauth"] = {"system_endpoints": sso.pop("system_endpoints")}
+    if provider == "auth0":
+        config = responses["discovery"]["CP"][0]
+        config["UseSSOConfiguration"] = "Auth0Configuration"
+        config["Auth0Configuration"] = config.pop("MAGConfiguration")
+        sso.pop("server")
+        sso["issuer"] = "https://identity.invalid/"
+
+    expired = token_with_payload(
+        exp=1000, token_details={"country": "NL", "preferred_username": "testuser"}
+    )
+    saved = {**mock_token_data, "access_token": expired}
+    token_file = tmp_path / "carelink_logindata_sample.json"
+    token_file.write_text(json.dumps(saved))
+    responses["/token"] = 503
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert [path for path, _ in requests] == ["discovery", "/sso", "/token"]
+    assert requests[-1][1].url.host == "identity.invalid"
+    assert json.loads(token_file.read_text()) == saved
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    responses["/token"] = mock_token_data
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(token_file.read_text()) == mock_token_data
+    assert (
+        requests[-1][1].headers["authorization"]
+        == "Bearer " + mock_token_data["access_token"]
+    )
+
+
+async def test_new_login_revalidates_automatic_patient(coordinator, service, tmp_path):
+    _, responses, requests = service
+    await coordinator.async_refresh()
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    coordinator.uploader.send_recent_data.reset_mock()
+    shared = tmp_path / "carelink_logindata.json"
+    shared.write_text(json.dumps({**responses["/token"], "refresh_token": "new"}))
+    os.utime(tmp_path / "carelink_logindata_sample.json", (1000, 1000))
+    responses["/links/patients"] = 503
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert requests[-1][0] == "/links/patients"
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    responses["/links/patients"] = [{"status": "ACTIVE", "username": "another"}]
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert requests[-1][0] == "/links/patients"
+    coordinator.uploader.send_recent_data.assert_not_awaited()
+
+    responses["/links/patients"].append({"status": "ACTIVE", "username": "selected"})
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert json.loads(requests[-1][1].content)["patientId"] == "selected"
+    coordinator.uploader.send_recent_data.assert_awaited_once()
+
+
+async def test_reconfigure_uses_renewed_entry_token(service, tmp_path, monkeypatch):
+    client, _, requests = service
+    assert await client.login()
+    shared = tmp_path / "carelink_logindata.json"
+    shared.write_text("{}")
+    os.utime(shared, (1000, 1000))
+    monkeypatch.setattr(
+        type(client), "async_client", AsyncMock(return_value=client._async_client)
+    )
+    flow = config_flow.ConfigFlow()
+    flow.hass = MagicMock()
+    flow.hass.config.path.return_value = str(tmp_path)
+    flow.context = {"entry_id": "sample"}
+    entry = flow.hass.config_entries.async_get_entry.return_value
+    entry.data = {"scan_interval": 90, "patientId": "selected"}
+    entry.entry_id = "sample"
+    save = MagicMock()
+    monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
+    await flow.async_step_reconfigure({"scan_interval": 60})
+    save.assert_called_once()
+    assert requests[-1][0] == "/users/me"
+
+
+async def test_invalid_refresh_does_not_replace_credentials(
+    coordinator, service, mock_token_data, tmp_path
+):
+    _, responses, requests = service
+    token_file = tmp_path / "carelink_logindata_sample.json"
+    good = responses["/users/me"]
+    responses["/users/me"] = 401
+    responses["/token"] = {
+        "access_token": token_with_payload(exp=9999999999),
+        "refresh_token": "unusable",
+    }
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert requests[-1][0] == "/token"
+    assert json.loads(token_file.read_text()) == mock_token_data
+    responses["/users/me"] = good
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+
+
+async def test_live_reconfigure_does_not_rotate_tokens_in_a_second_client(
+    coordinator, service, monkeypatch
+):
+    client, responses, requests = service
+    await coordinator.async_refresh()
+    initial_requests = len(requests)
+    responses["/users/me"] = 401
+    monkeypatch.setattr(
+        type(client), "async_client", AsyncMock(return_value=client._async_client)
+    )
+    flow = config_flow.ConfigFlow()
+    flow.hass = coordinator.hass
+    flow.context = {"entry_id": "sample"}
+    entry = MagicMock(entry_id="sample", data={"scan_interval": 90})
+    monkeypatch.setattr(flow.hass, "config_entries", MagicMock())
+    flow.hass.config_entries.async_get_entry.return_value = entry
+    save = MagicMock()
+    monkeypatch.setattr(flow, "async_update_reload_and_abort", save)
+    await flow.async_step_reconfigure({"scan_interval": 60})
+    assert len(requests) == initial_requests
+    save.assert_called_once()

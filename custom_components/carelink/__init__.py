@@ -20,6 +20,7 @@ from .api import (
     LEGACY_AUTH_FILE,
     SHARED_AUTH_FILE,
     CarelinkClient,
+    CarelinkUnavailable,
     redacted_exception,
 )
 from .const import CLIENT, COORDINATOR, DOMAIN, SCAN_INTERVAL, UPLOADER
@@ -145,8 +146,11 @@ class CarelinkCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict:
         try:
-            await self.client.login()
-            response = await self.client.get_recent_data() or {}
+            if not await self.client.login():
+                raise UpdateFailed("Could not sign in to CareLink")
+            response = await self.client.get_recent_data()
+            if response is None:
+                raise UpdateFailed("No data received from CareLink")
             recent_data = response.get("patientData", response) or {}
             timezone = resolve_timezone(recent_data)
             if self.uploader:
@@ -155,6 +159,8 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             data = parse_data(recent_data, timezone)
             _LOGGER.debug("Parsed %d CareLink fields", len(data))
             return data
+        except CarelinkUnavailable:
+            raise UpdateFailed("CareLink is unavailable") from None
         except (
             ValueError,
             TypeError,

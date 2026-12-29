@@ -86,7 +86,19 @@ async def test_null_reading_still_invalidates_series(mock_recent_data):
         assert data.get(key) is None
 
 
-@pytest.mark.parametrize("response", [None, {}, {"patientData": None}])
+@pytest.mark.parametrize("logged_in", [False, True])
+async def test_failed_login_or_missing_response_is_not_an_empty_update(logged_in):
+    client, uploader = AsyncMock(), AsyncMock()
+    client.login.return_value = logged_in
+    client.get_recent_data.return_value = None
+    coordinator = SimpleNamespace(client=client, uploader=uploader)
+    with pytest.raises(UpdateFailed):
+        await CarelinkCoordinator._async_update_data(coordinator)
+    assert client.get_recent_data.await_count == int(logged_in)
+    uploader.send_recent_data.assert_not_awaited()
+
+
+@pytest.mark.parametrize("response", [{}, {"patientData": None}])
 async def test_empty_update(response):
     data = await refresh(response)
     assert data.get("last_sg_mgdl") is None
