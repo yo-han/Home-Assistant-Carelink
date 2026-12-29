@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import logging
 from asyncio import CancelledError
 from collections.abc import Mapping
@@ -15,6 +16,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import update_coordinator
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -38,6 +40,9 @@ from .const import (
 )
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone, update_temp_target
+
+_HAS_RETRY_AFTER = "retry_after" in inspect.signature(UpdateFailed).parameters
+_UNREACHABLE = getattr(update_coordinator, "UpdateFailedUnreachable", UpdateFailed)
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -241,7 +246,13 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(reason) from None
         except CarelinkAuthRejected:
             raise ConfigEntryAuthFailed("CareLink rejected the saved login") from None
-        except CarelinkUnavailable:
+        except CarelinkUnavailable as error:
+            if error.unreachable:
+                raise _UNREACHABLE("Could not reach CareLink") from None
+            if _HAS_RETRY_AFTER and error.retry_after is not None:
+                raise UpdateFailed(
+                    "CareLink is unavailable", retry_after=error.retry_after
+                ) from None
             raise UpdateFailed("CareLink is unavailable") from None
         except (
             ValueError,

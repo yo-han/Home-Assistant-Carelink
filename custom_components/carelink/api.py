@@ -23,9 +23,11 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 
 try:
@@ -118,6 +120,31 @@ def printdbg(msg):
 
 class CarelinkUnavailable(Exception):
     """CareLink could not complete a request. A later poll can retry."""
+
+    def __init__(self, *, retry_after: int | None = None, unreachable: bool = False):
+        super().__init__()
+        self.retry_after = retry_after
+        self.unreachable = unreachable
+
+
+def retry_delay(header: str | None, now: datetime) -> int | None:
+    """Parse delay seconds or an HTTP date within HA's one-day setup limit."""
+    if not header:
+        return None
+    value = header.strip()
+    if value.isascii() and value.isdecimal():
+        if len(value) > 5:
+            return None
+        delay = int(value)
+    else:
+        try:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None or format_datetime(date, usegmt=True) != value:
+                return None
+            delay = math.ceil((date - now).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return delay if 0 < delay <= 86400 else None
 
 
 class CarelinkAuthRejected(Exception):
@@ -323,22 +350,47 @@ class CarelinkClient:
             await self._async_client.aclose()
             self._async_client = None
 
+    @staticmethod
+    async def _request(request):
+        """Pass service backoff to the caller without retaining a response."""
+        try:
+            response = await request
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise CarelinkUnavailable(unreachable=True) from None
+        if response.status_code in (429, 503):
+            raise CarelinkUnavailable(
+                retry_after=retry_delay(
+                    response.headers.get("Retry-After"), datetime.now(tz=UTC)
+                )
+            )
+        return response
+
     async def fetch_async(self, url, headers, params=None):
         """Keep discovery anonymous even when it redirects to another region."""
         client = await self.async_client()
         if not {"authorization", "mag-identifier"}.intersection(
             key.lower() for key in headers
         ):
-            return await client.get(
-                url, headers=headers, params=params, follow_redirects=True, timeout=30
+            return await self._request(
+                client.get(
+                    url,
+                    headers=headers,
+                    params=params,
+                    follow_redirects=True,
+                    timeout=30,
+                )
             )
-        return await same_origin_request(client, "GET", url, headers, params)
+        return await self._request(
+            same_origin_request(client, "GET", url, headers, params)
+        )
 
     async def post_async(self, url, headers, data=None, params=None):
         """Send form or JSON data and limit redirects to the original destination."""
         client = await self.async_client()
         body = {"content": data} if isinstance(data, str) else {"data": data}
-        return await same_origin_request(client, "POST", url, headers, params, **body)
+        return await self._request(
+            same_origin_request(client, "POST", url, headers, params, **body)
+        )
 
     async def __get_data(self, path, query_params, request_body):
         printdbg("__get_data()")
@@ -491,6 +543,8 @@ class CarelinkClient:
                 raise ValueError("Missing CareLink service URL")
             config["token_url"] = token_url
             return config
+        except CarelinkUnavailable:
+            raise
         except Exception as error:
             _LOGGER.debug(
                 "Carelink API: configuration lookup failed",
@@ -685,7 +739,13 @@ class CarelinkClient:
                     return True
                 if self.__validation_only or self.__checking_shared:
                     return False
-            except CarelinkUnavailable:
+            except CarelinkUnavailable as error:
+                if (
+                    error.retry_after is not None
+                    or self.__token_rejected
+                    or expires_at <= datetime.now(tz=UTC)
+                ):
+                    raise
                 printdbg("Token renewal temporarily unavailable")
 
         # Time can cross the expiry boundary while awaiting the renewal request.

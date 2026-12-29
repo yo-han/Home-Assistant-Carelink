@@ -193,6 +193,10 @@ The integration retries failed records on the next poll if CareLink still suppli
 
 ![CareLink sensors in Home Assistant](https://github.com/yo-han/Home-Assistant-Carelink/blob/develop/carelink-integration-preview.png?raw=true)
 
+### Temporary service interruptions
+
+Home Assistant automatically retries after a CareLink outage. If CareLink replies with HTTP 429 or 503 and a valid `Retry-After` delay or HTTP date within the next 24 hours, Home Assistant can use it for the next poll. This requires Home Assistant 2025.12 or later for normal polling and 2026.11 or later for the first refresh during setup. Earlier versions and responses without a usable delay follow the normal retry schedule. Successful updates return to your configured interval.
+
 ### Connection alerts
 
 Five binary sensors report whether the pump and glucose sensor are communicating and whether the conduit, pump and sensor are in range.
