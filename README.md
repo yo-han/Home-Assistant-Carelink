@@ -1,6 +1,8 @@
 # CareLink for Home Assistant
 
-See glucose readings, trends and pump data from [Medtronic CareLink](https://carelink.minimed.eu) in Home Assistant. You can also upload readings and treatments to Nightscout.
+The **Carelink Integration** shows glucose readings, trends and pump data in Home Assistant. Every update requires an internet connection to the [Medtronic CareLink](https://carelink.minimed.eu) cloud.
+
+You can also upload readings and treatments to Nightscout. The **Local network** label in the Marketplace applies only to these optional uploads when you host Nightscout on your network.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -15,9 +17,9 @@ See glucose readings, trends and pump data from [Medtronic CareLink](https://car
 
 ## Installation
 
-**Requires Home Assistant 2024.12.0 or later.** Earlier releases of this integration advertised 2023.1.0, but Home Assistant versions before 2024.12 lack the blood glucose sensor class used by CareLink. If you run an older version, update Home Assistant before installing this release. Existing entries on supported versions need no changes.
+**Requires Home Assistant 2024.12.0 or later.** Earlier releases of this integration advertised 2023.1.0, but Home Assistant versions before 2024.12 lack the blood glucose sensor class used by CareLink. If you run an older version, update Home Assistant before installing this release. Before upgrading, check the [person selection](#confirm-a-link-after-upgrading), [existing entities](#upgrading-existing-carelink-entries) and [Nightscout settings](#nightscout).
 
-The **Carelink Integration** is in **Settings → Marketplace**. The **Carelink Token Generator** is a separate app under **Settings → Apps** on Home Assistant OS. Add the repository URL only in the app store.
+Install the **Carelink Integration** from **Settings → Marketplace**. On Home Assistant OS, the **Carelink Token Generator** is a separate app under **Settings → Apps** that creates your login file. Add the repository URL only in the app store.
 
 **Already installed Carelink from the Marketplace?** Get your login data in step 1, then skip to step 3. You can close the setup form and reopen it later.
 

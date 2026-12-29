@@ -1,14 +1,16 @@
 {
   "domain": "carelink",
   "name": "carelink",
+  "categories": ["health_wellbeing"],
   "codeowners": ["@yo-han"],
   "config_flow": true,
+  "connectivity": ["cloud", "network"],
   "dependencies": ["file_upload"],
   "documentation": "https://github.com/yo-han/Home-Assistant-Carelink",
   "homekit": {},
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/yo-han/Home-Assistant-Carelink/issues",
   "requirements": ["aiofiles>=0.8.0"],
-  "version": "2027.1.0-rc1",
+  "version": "2027.3.0-rc1",
   "zeroconf": []
 }
