@@ -94,7 +94,9 @@ async def test_update_preserves_response_and_upload(
     uploader.send_recent_data.assert_awaited_once_with(original, zone)
 
 
-@pytest.mark.parametrize("placeholder", ["", [], {}], ids=["string", "list", "object"])
+@pytest.mark.parametrize(
+    "placeholder", ["", [], {}, None], ids=["string", "list", "object", "null"]
+)
 async def test_empty_placeholders_do_not_hide_readings(mock_recent_data, placeholder):
     mock_recent_data["sgs"].insert(1, placeholder)
     data = await refresh(mock_recent_data)
@@ -104,8 +106,8 @@ async def test_empty_placeholders_do_not_hide_readings(mock_recent_data, placeho
     assert data["last_sg_timestamp"].replace(tzinfo=None) == datetime(2024, 1, 15, 12)
 
 
-async def test_null_reading_still_invalidates_series(mock_recent_data):
-    mock_recent_data["sgs"].insert(1, None)
+async def test_only_null_readings_leave_glucose_unknown(mock_recent_data):
+    mock_recent_data["sgs"] = [None]
     data = await refresh(mock_recent_data)
     for key in ("last_sg_mgdl", "last_sg_mmol", "last_sg_delta", "last_sg_timestamp"):
         assert data.get(key) is None

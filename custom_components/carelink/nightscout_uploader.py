@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import math
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -13,7 +12,7 @@ import httpx
 
 from .api import UTC, redacted_exception, same_origin_request
 from .const import CARELINK_CODE_MAP, NightscoutStatus
-from .parser import battery_percent, has_valid_sensor_state
+from .parser import insulin_units, percentage, pump_model, valid_glucose_reading
 
 NS_USER_AGENT = "Home Assistant Carelink"
 DEDUP_RETENTION_HOURS = 25
@@ -471,25 +470,33 @@ class NightscoutUploader:
         return trend, delta
 
     def _device_status(self, rawdata, tz):
-        pump = {
-            "status": {
-                "status": rawdata["systemStatusMessage"],
-                "suspended": rawdata["pumpSuspended"],
-            },
-        }
-        percent = battery_percent(rawdata.get("pumpBatteryLevelPercent"))
+        model = pump_model(rawdata)
+        if model is None:
+            # Fail only this batch. Glucose and treatments are independent.
+            raise ValueError("Missing or ambiguous pump model")
+
+        pump = {}
+        flags = {}
+        message = rawdata.get("systemStatusMessage")
+        if isinstance(message, str) and message.strip():
+            flags["status"] = message
+        suspended = rawdata.get("pumpSuspended")
+        if isinstance(suspended, bool):
+            flags["suspended"] = suspended
+        if flags:
+            pump["status"] = flags
+        percent = percentage(rawdata.get("pumpBatteryLevelPercent"))
         if percent is not None:
             pump["battery"] = {"percent": percent}
 
-        reservoir = rawdata.get("reservoirRemainingUnits")
+        reservoir = insulin_units(rawdata.get("reservoirRemainingUnits"))
         if reservoir is not None:
             pump["reservoir"] = reservoir
 
-        status = {
-            "device": rawdata["medicalDeviceInformation"]["modelNumber"],
-            "pump": pump,
-        }
-        active_insulin = rawdata.get("activeInsulin") or {}
+        status = {"device": model, "pump": pump}
+        active_insulin = rawdata.get("activeInsulin")
+        if not isinstance(active_insulin, dict):
+            active_insulin = {}
         iob_measured_at = self.__parseDeviceStatusTime(
             active_insulin.get("datetime"), tz
         )
@@ -500,38 +507,35 @@ class NightscoutUploader:
             or self.__parseDeviceStatusTime(rawdata.get("lastConduitDateTime"), tz)
             or iob_measured_at
         )
-        if measured_at is None:
-            return [status]
+        if measured_at is not None:
+            status["created_at"] = measured_at.isoformat()
 
-        status["created_at"] = measured_at.isoformat()
-        raw_amount = active_insulin.get("amount")
-        if raw_amount is None:
-            return [status]
-        try:
-            amount = float(raw_amount)
-        except (TypeError, ValueError, OverflowError):
-            _LOGGER.warning("Invalid CareLink active insulin amount")
-            return [status]
-        if not math.isfinite(amount) or amount < 0:
+        amount = insulin_units(active_insulin.get("amount"))
+        # A broken measurement time must not inherit the phone's timestamp.
+        if (
+            amount is None
+            or measured_at is None
+            or ("datetime" in active_insulin and iob_measured_at is None)
+        ):
+            if not pump:
+                raise ValueError("Missing pump status")
             return [status]
 
         iob = {"bolusiob": amount}
         # Nightscout uses the device status time to determine IOB freshness.
         if iob_measured_at is not None and iob_measured_at < measured_at:
-            return [
-                status,
-                {
-                    "device": status["device"],
-                    "created_at": iob_measured_at.isoformat(),
-                    "pump": {"iob": iob},
-                },
-            ]
+            earlier = {
+                "device": model,
+                "created_at": iob_measured_at.isoformat(),
+                "pump": {"iob": iob},
+            }
+            return [status, earlier] if pump else [earlier]
         pump["iob"] = iob
         return [status]
 
     def __parseDeviceStatusTime(self, timestamp, tz):
         try:
-            if isinstance(timestamp, (int, float)) and timestamp > 0:
+            if type(timestamp) in (int, float) and timestamp > 0:
                 return datetime.fromtimestamp(timestamp / 1000, tz=UTC)
             if isinstance(timestamp, str) and timestamp:
                 return self.__getTimestampFromIso(timestamp, tz)
@@ -556,7 +560,7 @@ class NightscoutUploader:
     def _sg_entries(self, raw, tz, last_sg_trend=None):
         result = []
         ordered_sgs = sorted(
-            (sg for sg in raw if isinstance(sg, dict) and has_valid_sensor_state(sg)),
+            (sg for sg in raw if valid_glucose_reading(sg)),
             key=lambda sg: self.__getTimestampFromIso(sg["timestamp"]),
         )
         latest_index = next(

@@ -55,10 +55,6 @@ _FIELDS = {
     const.SENSOR_KEY_PUMP_BATTERY_LEVEL: "pumpBatteryLevelPercent",
     const.SENSOR_KEY_SENSOR_DURATION_HOURS: "sensorDurationHours",
     const.SENSOR_KEY_SENSOR_DURATION_MINUTES: "sensorDurationMinutes",
-    const.SENSOR_KEY_RESERVOIR_LEVEL: "reservoirLevelPercent",
-    const.SENSOR_KEY_RESERVOIR_AMOUNT: "reservoirAmount",
-    const.SENSOR_KEY_RESERVOIR_REMAINING_UNITS: "reservoirRemainingUnits",
-    const.SENSOR_KEY_LASTSG_TREND: "lastSGTrend",
     const.SENSOR_KEY_TIME_TO_NEXT_CALIB_HOURS: "timeToNextCalibHours",
     const.SENSOR_KEY_BELOW_HYPO_LIMIT: "belowHypoLimit",
     const.SENSOR_KEY_ABOVE_HYPER_LIMIT: "aboveHyperLimit",
@@ -126,9 +122,26 @@ def convert_date_to_isodate(date: str) -> datetime:
     return datetime.fromisoformat(date_iso).replace(tzinfo=None)
 
 
-def has_valid_sensor_state(reading: dict) -> bool:
-    """Only the measurement's own status confirms a sensor glucose reading."""
-    return "sensorState" in reading and reading["sensorState"] == "NO_ERROR_MESSAGE"
+def valid_glucose_reading(reading: object) -> bool:
+    """Require the sample's own status, numeric value and measurement time."""
+    if (
+        not isinstance(reading, dict)
+        or reading.get("sensorState") != "NO_ERROR_MESSAGE"
+    ):
+        return False
+    try:
+        timestamp = reading.get("timestamp")
+        # fromisoformat accepts a bare date and silently supplies midnight.
+        if not isinstance(timestamp, str) or not re.match(
+            r"^\d{4}-?\d{2}-?\d{2}[Tt ]\d{2}:?\d{2}", timestamp
+        ):
+            raise ValueError("Missing glucose measurement time")
+        convert_date_to_isodate(timestamp)
+        value = reading.get("sg")
+        return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    except (TypeError, ValueError, OverflowError) as error:
+        _LOGGER.warning("Invalid CareLink sg data (%s)", type(error).__name__)
+        return False
 
 
 def latest_readings(sgs: list) -> list[dict]:
@@ -136,7 +149,7 @@ def latest_readings(sgs: list) -> list[dict]:
     try:
         return nlargest(
             2,
-            (sg for sg in sgs if has_valid_sensor_state(sg)),
+            (sg for sg in sgs if valid_glucose_reading(sg)),
             key=lambda sg: convert_date_to_isodate(sg["timestamp"]),
         )
     except Exception as error:
@@ -146,8 +159,11 @@ def latest_readings(sgs: list) -> list[dict]:
         return []
 
 
-def _pump_model(raw: dict, device: dict) -> str | None:
+def pump_model(raw: dict) -> str | None:
     """Accept either model field alone, or both when they agree exactly."""
+    device = raw.get("medicalDeviceInformation", {})
+    if not isinstance(device, dict):
+        return None
     model = device.get("modelNumber", raw.get("pumpModelNumber"))
     if (
         not isinstance(model, str)
@@ -160,11 +176,24 @@ def _pump_model(raw: dict, device: dict) -> str | None:
     return model
 
 
-def battery_percent(value: object) -> int | float | None:
+def percentage(value: object) -> int | float | None:
     """Keep real zeroes and reject status codes, booleans and malformed values."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return value if 0 <= value <= 100 else None
+
+
+def insulin_units(value: object) -> int | float | None:
+    """Keep non-negative amounts, including zero and numeric strings."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        amount = float(value)
+    except (ValueError, OverflowError):
+        return None
+    if not math.isfinite(amount) or amount < 0:
+        return None
+    return value if isinstance(value, int) else amount
 
 
 def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | None]:
@@ -172,13 +201,13 @@ def _battery_levels(raw: dict, model: str | None) -> dict[str, int | float | Non
     if raw.get("medicalDeviceFamily") != "NGP" or model not in _MINIMED_780G_MODELS:
         return {}
     levels = {
-        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: battery_percent(
+        const.SENSOR_KEY_CONDUIT_BATTERY_LEVEL: percentage(
             raw.get("conduitBatteryLevel")
         )
     }
     cgm = raw.get("cgmInfo")
     if isinstance(cgm, dict) and cgm.get("sensorType") == "DURABLE":
-        levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = battery_percent(
+        levels[const.SENSOR_KEY_SENSOR_BATTERY_LEVEL] = percentage(
             raw.get("gstBatteryLevel")
         )
     return levels
@@ -239,6 +268,7 @@ def _glucose(raw: dict, timezone: ZoneInfo) -> dict:
     readings = latest_readings(raw.get("sgs", []))
     if readings:
         current = readings[0]
+        data[const.SENSOR_KEY_LASTSG_TREND] = raw.get("lastSGTrend")
         data[const.SENSOR_KEY_LASTSG_TIMESTAMP] = convert_date_to_isodate(
             current["timestamp"]
         ).replace(tzinfo=timezone)
@@ -252,23 +282,22 @@ def _glucose(raw: dict, timezone: ZoneInfo) -> dict:
 
 
 def _active_insulin(insulin: dict | None, timezone: ZoneInfo) -> dict:
-    if not insulin:
+    if not isinstance(insulin, dict) or not insulin:
         return {
             const.SENSOR_KEY_ACTIVE_INSULIN: None,
             const.SENSOR_KEY_ACTIVE_INSULIN_ATTRS: {},
         }
-    amount = insulin.get("amount")
+    amount = insulin_units(insulin.get("amount"))
     if amount is None:
-        return {}
-    amount = float(amount)
-    if amount < 0 or math.isnan(amount):
         return {}
     data = {const.SENSOR_KEY_ACTIVE_INSULIN: round(amount, 2)}
     if "datetime" in insulin:
+        try:
+            measured = convert_date_to_isodate(insulin["datetime"])
+        except (TypeError, ValueError, OverflowError):
+            return {}
         data[const.SENSOR_KEY_ACTIVE_INSULIN_ATTRS] = {
-            "last_update": convert_date_to_isodate(insulin["datetime"]).replace(
-                tzinfo=timezone
-            )
+            "last_update": measured.replace(tzinfo=timezone)
         }
     return data
 
@@ -387,13 +416,19 @@ def parse_data(raw: dict, timezone: ZoneInfo) -> dict:
         f"{raw.get('firstName', 'Name')} {raw.get('lastName', 'Unvailable')}"
     )
     device = raw.get("medicalDeviceInformation", {})
-    model = None
     if isinstance(device, dict):
         data.update({key: device.get(field) for key, field in _DEVICE_FIELDS.items()})
-        model = _pump_model(raw, device)
+    model = pump_model(raw)
     data[const.DEVICE_PUMP_MODEL] = model
     data[const.SENSOR_KEY_MEDICAL_DEVICE_MODEL_NUMBER] = model
     data.update(_battery_levels(raw, model))
+    data[const.SENSOR_KEY_RESERVOIR_LEVEL] = percentage(
+        raw.get("reservoirLevelPercent")
+    )
+    data[const.SENSOR_KEY_RESERVOIR_AMOUNT] = insulin_units(raw.get("reservoirAmount"))
+    data[const.SENSOR_KEY_RESERVOIR_REMAINING_UNITS] = insulin_units(
+        raw.get("reservoirRemainingUnits")
+    )
 
     if last_update := raw.get("lastConduitDateTime"):
         data[const.SENSOR_KEY_UPDATE_TIMESTAMP] = convert_date_to_isodate(
