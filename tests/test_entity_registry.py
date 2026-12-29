@@ -212,6 +212,62 @@ async def test_device_sections(tmp_path, clients, language, glucose, trend):
                 assert hass.states.is_state(prefix + "last_glucose_trend", direction)
 
 
+async def test_trend_icons(tmp_path, clients):
+    """Update the arrow in place, without deriving a trend or persisting an old arrow."""
+    alpha = account("alpha")
+    recent = clients["alpha"].get_recent_data
+    recent.return_value["lastSGTrend"] = "UP"
+    async with installation(tmp_path, clients) as hass:
+        await hass.config_entries.async_add(alpha)
+        await hass.async_block_till_done()
+        coordinator = hass.data[DOMAIN][alpha.entry_id][COORDINATOR]
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"carelink_{alpha.entry_id}_last_sg_trend"
+        )
+
+        def check(state, icon):
+            entity = hass.states.get(entity_id)
+            assert entity.state == state
+            assert entity.attributes["icon"] == f"mdi:{icon}"
+
+        check("UP", "arrow-up")
+        assert registry.async_get(entity_id).original_icon == "mdi:help-circle-outline"
+        for trend, icon in (
+            ("UP_DOUBLE", "chevron-double-up"),
+            ("UP_TRIPLE", "chevron-triple-up"),
+            ("FLAT", "arrow-right"),
+            ("DOWN", "arrow-down"),
+            ("DOWN_DOUBLE", "chevron-double-down"),
+            ("DOWN_TRIPLE", "chevron-triple-down"),
+            ("NONE", "arrow-right"),
+            ("UNRECOGNIZED", "help-circle-outline"),
+            ("unknown", "help-circle-outline"),
+            (None, "help-circle-outline"),
+            (" up ", "arrow-up"),
+        ):
+            recent.return_value = {**snapshot("alpha", 111), "lastSGTrend": trend}
+            await coordinator.async_refresh()
+            check(trend if trend is not None else "unknown", icon)
+
+        coordinator.async_set_update_error(RuntimeError("offline"))
+        check("unavailable", "help-circle-outline")
+        recent.return_value = {**snapshot("alpha", 120), "lastSGTrend": "DOWN"}
+        await coordinator.async_refresh()
+        check("DOWN", "arrow-down")
+        recent.return_value = {
+            **snapshot("alpha", 120, minutes=121),
+            "lastSGTrend": "UP",
+        }
+        await coordinator.async_refresh()
+        check("unavailable", "help-circle-outline")
+        recent.return_value = snapshot("alpha", 123)
+        await coordinator.async_refresh()
+        check("unknown", "help-circle-outline")
+        assert await hass.config_entries.async_unload(alpha.entry_id)
+        check("unavailable", "help-circle-outline")
+
+
 def legacy_id(entity):
     """Simulate the previous integration's 43 global and three scoped IDs."""
     key = entity.entity_description.key

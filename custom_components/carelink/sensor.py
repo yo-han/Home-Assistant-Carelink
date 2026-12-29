@@ -46,6 +46,17 @@ _GLUCOSE_SUFFIXES = {
     SENSOR_KEY_LASTSG_TREND: "last_glucose_trend",
 }
 
+_TREND_ICONS = {
+    "NONE": "mdi:arrow-right",
+    "FLAT": "mdi:arrow-right",
+    "UP": "mdi:arrow-up",
+    "UP_DOUBLE": "mdi:chevron-double-up",
+    "UP_TRIPLE": "mdi:chevron-triple-up",
+    "DOWN": "mdi:arrow-down",
+    "DOWN_DOUBLE": "mdi:chevron-double-down",
+    "DOWN_TRIPLE": "mdi:chevron-triple-down",
+}
+
 _OPTIONAL_BATTERIES = (
     SENSOR_KEY_CONDUIT_BATTERY_LEVEL,
     SENSOR_KEY_SENSOR_BATTERY_LEVEL,
@@ -67,6 +78,8 @@ def _entities(coordinator: CarelinkCoordinator) -> list[SensorEntity]:
     for description in SENSORS:
         if description.key == SENSOR_KEY_ACTIVE_NOTIFICATION:
             entity_type = CarelinkNotificationEntity
+        elif description.key == SENSOR_KEY_LASTSG_TREND:
+            entity_type = CarelinkTrendEntity
         elif description.key in _OPTIONAL_BATTERIES:
             entity_type = CarelinkBatteryEntity
         else:
@@ -123,6 +136,22 @@ class CarelinkSensorEntity(CarelinkEntity, SensorEntity):
         return self.coordinator.data.get(
             f"{self.entity_description.key}_attributes", {}
         )
+
+
+class CarelinkTrendEntity(CarelinkSensorEntity):
+    """Show CareLink's reported direction without changing its raw state."""
+
+    @property
+    def icon(self) -> str | None:
+        """Keep the registry default neutral when HA restores an unavailable entity."""
+        trend = self.native_value
+        if (
+            self.registry_entry is None
+            or not self.available
+            or not isinstance(trend, str)
+        ):
+            return super().icon
+        return _TREND_ICONS.get(trend.strip().upper(), super().icon)
 
 
 class CarelinkNotificationEntity(CarelinkSensorEntity):
