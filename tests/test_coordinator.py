@@ -2,12 +2,14 @@
 
 import logging
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.carelink import CarelinkCoordinator, const
 
@@ -117,3 +119,28 @@ async def test_invalid_active_insulin_is_unavailable(amount):
     data = await refresh({"activeInsulin": {"amount": amount}})
     assert data.get("active_insulin") is None
     assert not data.get("active_insulin_attributes")
+
+
+async def test_failed_refresh_then_recovery(tmp_path, caplog, mock_recent_data):
+    """Check the coordinator's failure and recovery through Home Assistant."""
+    caplog.set_level(logging.DEBUG)
+    hass = HomeAssistant(str(tmp_path))
+    entry = MagicMock(entry_id="sample")
+    client = AsyncMock()
+    hass.data[const.DOMAIN] = {entry.entry_id: {const.CLIENT: client}}
+    coordinator = CarelinkCoordinator(hass, entry, timedelta(seconds=60))
+    client.get_recent_data.side_effect = [
+        {"lastConduitDateTime": "invalid-sample"},
+        mock_recent_data,
+    ]
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    assert coordinator.last_exception.__context__ is None
+    assert "Invalid CareLink response (ValueError)" in caplog.text
+    assert "invalid-sample" not in caplog.text
+
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["last_sg_mgdl"] == 120
+    await coordinator.async_shutdown()

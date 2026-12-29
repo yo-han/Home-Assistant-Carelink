@@ -13,7 +13,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
     AUTH_FILE_PREFIX,
@@ -132,19 +132,37 @@ class CarelinkCoordinator(DataUpdateCoordinator):
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, update_interval: timedelta
     ):
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=update_interval)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=update_interval,
+        )
         entry_data = hass.data[DOMAIN][entry.entry_id]
         self.client = entry_data[CLIENT]
         self.uploader = entry_data.get(UPLOADER)
 
     async def _async_update_data(self) -> dict:
-        await self.client.login()
-        response = await self.client.get_recent_data() or {}
-        recent_data = response.get("patientData", response) or {}
-        timezone = resolve_timezone(recent_data)
-        if self.uploader:
-            await self.uploader.send_recent_data(recent_data, timezone)
+        try:
+            await self.client.login()
+            response = await self.client.get_recent_data() or {}
+            recent_data = response.get("patientData", response) or {}
+            timezone = resolve_timezone(recent_data)
+            if self.uploader:
+                await self.uploader.send_recent_data(recent_data, timezone)
 
-        data = parse_data(recent_data, timezone)
-        _LOGGER.debug("Parsed %d CareLink fields", len(data))
-        return data
+            data = parse_data(recent_data, timezone)
+            _LOGGER.debug("Parsed %d CareLink fields", len(data))
+            return data
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            OverflowError,
+        ) as error:
+            # Home Assistant includes the exception chain in debug logs.
+            error_type = type(error).__name__
+
+        raise UpdateFailed(f"Invalid CareLink response ({error_type})")
