@@ -24,7 +24,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from . import close_client, create_client
+from . import async_remove_uploads, close_client, create_client
 from .api import (
     LEGACY_AUTH_FILE,
     SHARED_AUTH_FILE,
@@ -36,12 +36,16 @@ from .api import (
     redacted_exception,
 )
 from .const import (
+    CLIENT,
     DEFAULT_READING_DELAY_MINUTES,
     DOMAIN,
+    PEOPLE,
     READING_DELAY_MINUTES,
     SCAN_INTERVAL,
 )
+from .entity import async_remove_person
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
+from .people import PERSON_FIELDS, person_scope, selected_people, updated_settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +74,15 @@ def _read_login_data(hass: HomeAssistant, source: str, values: dict) -> dict[str
             return read_login_file(path, limit=True)
     filename = LEGACY_AUTH_FILE if values.get("use_legacy_file") else SHARED_AUTH_FILE
     return read_login_file(hass.config.path(filename))
+
+
+def _selector(choices: dict[str, str]) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[{"value": key, "label": label} for key, label in choices.items()],
+            mode=SelectSelectorMode.LIST,
+        )
+    )
 
 
 def _settings_schema(defaults: dict) -> vol.Schema:
@@ -123,7 +136,9 @@ async def validate_input(
         await close_client(client, "CareLink client during validation")
 
 
-async def validate_nightscout(url: str, secret: str) -> str | None:
+async def validate_nightscout(
+    url: str, secret: str, *, allow_redirects: bool = True
+) -> str | None:
     """Validate both submitted values before contacting the chosen server."""
     try:
         parsed = httpx.URL(url)
@@ -138,7 +153,7 @@ async def validate_nightscout(url: str, secret: str) -> str | None:
         or any(c.isspace() or c in "\\?#" for c in url)
     ):
         return "invalid_nightscout"
-    uploader = NightscoutUploader(url, secret)
+    uploader = NightscoutUploader(url, secret, allow_redirects=allow_redirects)
     try:
         if await uploader.reachServer():
             return None
@@ -165,6 +180,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._choices: dict[str, str] = {}
         self._entry: config_entries.ConfigEntry | None = None
         self._reauth_data = None
+        self._original = None
+        self._number: str | None = None
 
     @callback
     def async_remove(self) -> None:
@@ -172,6 +189,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._pending = {}
         self._choices = {}
         self._reauth_data = None
+        self._original = None
         super().async_remove()
 
     async def _validate(
@@ -286,6 +304,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         if key in entry.data:
                             data[key] = entry.data[key]
                 errors = await self._validate(data, entry.entry_id if entry else None)
+                if not errors and entry and PEOPLE in entry.data:
+                    # An unrelated list or a direct patient account cannot take
+                    # over. A missing link need not block the rest of the family.
+                    keys = {p["patient_key"] for p in entry.data[PEOPLE].values()}
+                    if keys.isdisjoint(self._choices):
+                        errors = {"base": "link_unavailable"}
+                    self._choices = {}
                 if not errors:
                     if entry:
                         return await self._finish_reauth(data)
@@ -334,17 +359,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="person",
             data_schema=vol.Schema(
-                {
-                    vol.Required("patient_key"): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                {"value": key, "label": username}
-                                for key, username in self._choices.items()
-                            ],
-                            mode=SelectSelectorMode.LIST,
-                        )
-                    )
-                }
+                {vol.Required("patient_key"): _selector(self._choices)}
             ),
             errors=errors,
         )
@@ -358,25 +373,165 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reconfigure(self, user_input=None) -> FlowResult:
-        """Do not reveal or accept login fields on a settings-only change."""
-        self._entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        """Keep account and person settings together on all supported HA versions."""
+        if self._entry is None:
+            self._entry = self.hass.config_entries.async_get_entry(
+                self.context["entry_id"]
+            )
+            self._original = self._entry.data
+            if user_input is None and selected_people(self._original):
+                # Older direct accounts could save their own username here.
+                runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id)
+                if not runtime or not runtime[CLIENT].is_direct_account:
+                    return await self.async_step_manage()
+
+        defaults = self._entry.data
         errors = {}
-        candidate = {**self._entry.data, **self._pending}
-        # A legacy entry without a saved choice cannot prove it used today's
-        # sole remaining link. Require confirmation even for a single option.
-        if user_input is not None or not (
-            candidate.get("patientId") or candidate.get("patient_key")
-        ):
-            errors = await self._validate(candidate, self._entry.entry_id)
-            if not errors and self._choices:
-                return await self.async_step_person()
+        if PEOPLE in defaults:
+            if self._number not in defaults[PEOPLE]:
+                return self.async_abort(reason="selection_changed")
+            defaults = {**defaults, **defaults[PEOPLE][self._number]}
+        else:
+            candidate = {**defaults, **self._pending}
+            # A legacy entry without a saved choice cannot prove it used today's
+            # sole remaining link. Require confirmation even for a single option.
+            if user_input is not None or not selected_people(candidate):
+                errors = await self._validate(candidate, self._entry.entry_id)
+                if not errors and self._choices:
+                    return await self.async_step_person()
         if user_input is not None and not errors:
             return await self._apply_settings(user_input)
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_settings_schema(dict(self._entry.data)),
+            data_schema=_settings_schema(defaults),
             errors=errors,
         )
+
+    async def async_step_manage(self, user_input=None) -> FlowResult:
+        """Offer removal only if another selection will remain."""
+        options = ["configure_person", "add_person"]
+        if len(selected_people(self._original)) > 1:
+            options.append("remove_person")
+        return self.async_show_menu(step_id="manage", menu_options=options)
+
+    async def _active_links(self) -> dict[str, str]:
+        """Do not open a second session or rotate tokens behind a running client."""
+        entry = self._entry
+        runtime = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if runtime is not None:
+            async with runtime["session_lock"]:
+                if runtime.get("auth_failed"):
+                    raise CarelinkAuthRejected
+                return await runtime[CLIENT].available_links()
+        account = {k: v for k, v in entry.data.items() if k not in PERSON_FIELDS}
+        client = create_client(account, self.hass.config.path(), entry.entry_id)
+        try:
+            return await client.available_links()
+        finally:
+            await close_client(client, "CareLink client during link selection")
+
+    async def async_step_add_person(self, user_input=None) -> FlowResult:
+        """Recheck the link at submission, with uploads initially disabled."""
+        try:
+            links = await self._active_links()
+        except (
+            CarelinkUnavailable,
+            CarelinkAuthRejected,
+            httpx.HTTPError,
+            TimeoutError,
+        ):
+            return self.async_abort(reason="cannot_load_links")
+        if self._original is not self._entry.data:
+            return self.async_abort(reason="selection_changed")
+        existing = {p["patient_key"] for p in selected_people(self._original).values()}
+        available = {k: v for k, v in links.items() if k not in existing}
+        if user_input is not None:
+            key = user_input["patient_key"]
+            if key not in self._choices or key not in available:
+                return self.async_abort(reason="unrelated_links")
+            self._choices = {}
+            number = self._original.get("next_person", 2)
+            if number <= max(map(int, selected_people(self._original))):
+                return self.async_abort(reason="selection_changed")
+            self._number = str(number)
+            self._pending = {"patient_key": key}
+            if user_input["enable_nightscout"]:
+                return await self.async_step_nightscout()
+            return self._finish()
+        if not available:
+            return self.async_abort(reason="no_more_links")
+        self._choices = available
+        return self.async_show_form(
+            step_id="add_person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("patient_key"): _selector(available),
+                    vol.Required("enable_nightscout", default=False): bool,
+                }
+            ),
+        )
+
+    async def _person_form(self, step: str) -> FlowResult:
+        """Keep missing links selectable for disabling uploads or removal."""
+        try:
+            links = await self._active_links()
+        except (
+            CarelinkUnavailable,
+            CarelinkAuthRejected,
+            httpx.HTTPError,
+            TimeoutError,
+        ):
+            links = {}
+        if self._original is not self._entry.data:
+            return self.async_abort(reason="selection_changed")
+        labels = {}
+        for number, person in selected_people(self._original).items():
+            username = links.get(person["patient_key"])
+            label = f"CareLink {number}"
+            labels[number] = f"{label} · {username}" if username else label
+        return self.async_show_form(
+            step_id=step,
+            data_schema=vol.Schema({vol.Required("person"): _selector(labels)}),
+        )
+
+    async def async_step_configure_person(self, user_input=None) -> FlowResult:
+        """Pick the person whose Nightscout connection may be changed."""
+        people = selected_people(self._original)
+        if len(people) == 1:
+            self._number = next(iter(people))
+        elif user_input is None:
+            return await self._person_form("configure_person")
+        else:
+            self._number = user_input["person"]
+        return await self.async_step_reconfigure()
+
+    async def async_step_remove_person(self, user_input=None) -> FlowResult:
+        """Leave the other selections, uploader destinations and credentials intact."""
+        if user_input is None:
+            return await self._person_form("remove_person")
+        entry = self._entry
+        number = user_input["person"]
+        if self._original is not entry.data or number not in entry.data[PEOPLE]:
+            return self.async_abort(reason="selection_changed")
+        people = dict(entry.data[PEOPLE])
+        if len(people) < 2:
+            return self.async_abort(reason="selection_changed")
+        if not entry.state.recoverable:
+            return self.async_abort(reason="cannot_remove")
+        if entry.state == config_entries.ConfigEntryState.LOADED:
+            if not await self.hass.config_entries.async_unload(entry.entry_id):
+                return self.async_abort(reason="cannot_remove")
+            if self._original is not entry.data:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="selection_changed")
+        del people[number]
+        scope = person_scope(entry.entry_id, number)
+        async_remove_person(self.hass, entry.entry_id, scope)
+        result = self.async_update_reload_and_abort(
+            entry, data={**entry.data, PEOPLE: people}
+        )
+        await async_remove_uploads(self.hass, scope)
+        return result
 
     async def _apply_settings(self, values: dict) -> FlowResult:
         for key in (SCAN_INTERVAL, READING_DELAY_MINUTES):
@@ -388,22 +543,33 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_nightscout(self, user_input=None) -> FlowResult:
         """Only reuse a saved secret together with its original server."""
+        if self._entry and self._original is not self._entry.data:
+            return self.async_abort(reason="selection_changed")
         errors = {}
         if user_input is not None:
             url = user_input.get("nightscout_url", "").strip()
             secret = user_input.get("nightscout_api", "")
+            saved = self._entry.data if self._entry else {}
+            if self._number:
+                saved = selected_people(saved).get(self._number, {})
             if (
                 not url
                 and not secret
-                and self._entry
-                and self._entry.data.get("nightscout_url")
-                and self._entry.data.get("nightscout_api")
+                and saved.get("nightscout_url")
+                and saved.get("nightscout_api")
             ):
-                if not nightscout_needs_confirmation(self._entry.data):
+                if not nightscout_needs_confirmation(saved):
                     return self._finish()
                 error = "confirm_nightscout"
             else:
-                error = await validate_nightscout(url, secret)
+                # Even paths on one host may belong to different people.
+                multiple = self._number is not None and (
+                    "patient_key" in self._pending
+                    or len(selected_people(self._original)) > 1
+                )
+                error = await validate_nightscout(
+                    url, secret, allow_redirects=not multiple
+                )
             if not error:
                 self._pending.update(nightscout_url=url, nightscout_api=secret)
                 if nightscout_needs_confirmation(self._pending):
@@ -424,19 +590,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _finish(self, *, disable_uploads: bool = False) -> FlowResult:
         if self._entry is None:
             return self.async_create_entry(title="Carelink", data=self._pending)
-        # Another reconfiguration may have confirmed this entry while the
-        # Nightscout form was open. Never retarget an existing selection.
-        if "patient_key" in self._pending and (
-            self._entry.data.get("patientId") or self._entry.data.get("patient_key")
-        ):
+        if self._original is not self._entry.data:
             return self.async_abort(reason="selection_changed")
-        data = dict(self._entry.data)
-        if disable_uploads or "nightscout_url" in self._pending:
-            data.pop("nightscout_path_confirmed", None)
-        data.update(self._pending)
-        if disable_uploads:
-            data.pop("nightscout_url", None)
-            data.pop("nightscout_api", None)
+        data = updated_settings(
+            self._original, self._number, self._pending, disable_uploads=disable_uploads
+        )
         return self.async_update_reload_and_abort(self._entry, data=data)
 
 

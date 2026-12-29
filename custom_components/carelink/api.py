@@ -222,7 +222,9 @@ def _invalid_grant(response):
 _refreshes = {}
 
 
-async def same_origin_request(client, method, url, headers, params, **body):
+async def same_origin_request(
+    client, method, url, headers, params, *, allow_redirects=True, **body
+):
     """Check each destination before following HTTPX's prepared redirect."""
     origin = httpx.URL(url)
     send = client.get if method == "GET" else client.post
@@ -234,6 +236,8 @@ async def same_origin_request(client, method, url, headers, params, **body):
         follow_redirects=False,
         timeout=30,
     )
+    if not allow_redirects:
+        return response
     for _ in range(client.max_redirects):
         if (
             response.status_code not in (301, 302, 303, 307, 308)
@@ -799,20 +803,39 @@ class CarelinkClient:
             raise CarelinkUnavailable(retry_after=self._renewal_delay())
         return True
 
-    async def get_recent_data(self):
-        """Get the most recent data only after a complete login."""
+    @property
+    def is_direct_account(self) -> bool:
+        """A direct account cannot add linked people."""
+        return self.__session_role == "patient"
+
+    async def available_links(self):
+        """Read the current links for a care partner's settings form."""
+        if self.__session_role == "carepartner":
+            self.__refresh_attempted = False
+            return active_links(await self.__get_patients())
+        if not await self.login():
+            raise CarelinkUnavailable
+        links, self.pending_links = self.pending_links, {}
+        return links
+
+    async def get_recent_data(self, *, selected_key=None):
+        """Bind a display request and its response check to the same person."""
         if not self.__initialized:
             return None
         try:
-            if self.pending_links:
+            patient = self.__carelink_patient_id
+            if selected_key is not None:
+                # A multi-person client has no default, even with one active link.
+                patient = self.pending_links.get(selected_key)
+                if not patient:
+                    raise CarelinkLinkUnavailable
+            elif self.__session_role == "carepartner" and not patient:
                 raise CarelinkSelectionRequired
             response = await self.__get_connect_display_message(
-                self.__session_username,
-                self.__session_role,
-                self.__carelink_patient_id,
+                self.__session_username, self.__session_role, patient
             )
             # Some responses echo the requested identity, others omit it.
-            expected = self.__carelink_patient_id or self.__session_username
+            expected = patient or self.__session_username
             if isinstance(response, dict):
                 for part in (response, response.get("patientData")):
                     if not isinstance(part, dict):
@@ -824,6 +847,8 @@ class CarelinkClient:
                             raise CarelinkUnavailable
             return response
         finally:
+            if selected_key is not None:
+                self.pending_links = {}
             self.__refresh_attempted = False
 
     async def _write_token_file(self, obj, filename):

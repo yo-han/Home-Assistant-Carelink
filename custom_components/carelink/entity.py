@@ -3,7 +3,7 @@
 import logging
 
 from homeassistant.const import Platform
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -27,6 +27,7 @@ from .const import (
     SENSOR_KEY_UPDATE_TIMESTAMP,
     SENSORS,
     SENSORS_AVAILABLE_WHEN_STALE,
+    STATUS_SENSORS,
     TEMP_TARGET_SENSOR,
 )
 
@@ -39,6 +40,7 @@ _PUMP_KEYS = _LEGACY_KEYS | {
     (Platform.BINARY_SENSOR, description.key)
     for description in (PUMP_SUSPENDED_SENSOR, READING_DELAY_SENSOR, TEMP_TARGET_SENSOR)
 }
+_ALL_KEYS = _PUMP_KEYS | {(Platform.SENSOR, item.key) for item in STATUS_SENSORS}
 
 
 def _unique_id(entry_id: str, key: str) -> str:
@@ -71,8 +73,8 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
     previous = set()
     changes = {}
     ambiguous = False
-    for platform, key in _PUMP_KEYS:
-        unique_id = _unique_id(entry_id, key)
+    for platform, key in _ALL_KEYS:
+        unique_id = _unique_id(coordinator.scope, key)
         target = registry.async_get_entity_id(platform, DOMAIN, unique_id)
         # HA can transfer an inactive registry row when adding an entity.
         # Check all destinations before changing any rows.
@@ -88,7 +90,7 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
             if destination.device_id:
                 previous.add(destination.device_id)
 
-        if (platform, key) not in _LEGACY_KEYS:
+        if coordinator.number != "1" or (platform, key) not in _LEGACY_KEYS:
             continue
         legacy = registry.async_get_entity_id(platform, DOMAIN, f"{DOMAIN}_{key}")
         if not legacy:
@@ -114,9 +116,19 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
     # Retain an established device and give new devices an entry-specific ID.
     if len(previous) > 1:
         raise ConfigEntryError("Conflicting CareLink device ownership")
-    coordinator.device_identifiers = (
-        devices[previous.pop()] if previous else {(DOMAIN, entry_id)}
-    )
+    if previous:
+        device = dr.async_get(hass).async_get(previous.pop())
+        if (
+            coordinator.number != "1"
+            and (DOMAIN, coordinator.scope) not in device.identifiers
+        ):
+            raise ConfigEntryError("Conflicting CareLink device ownership")
+        coordinator.device_identifiers = device.identifiers
+        if not coordinator.last_update_success:
+            coordinator.data[DEVICE_PUMP_NAME] = device.name
+            coordinator.data[DEVICE_PUMP_MODEL] = device.model
+    else:
+        coordinator.device_identifiers = {(DOMAIN, coordinator.scope)}
 
     if ambiguous:
         _LOGGER.warning(
@@ -124,6 +136,30 @@ def async_migrate_entity_ids(coordinator: DataUpdateCoordinator) -> None:
         )
     for entity_id, unique_id in changes.items():
         registry.async_update_entity(entity_id, new_unique_id=unique_id)
+
+
+@callback
+def async_remove_person(hass: HomeAssistant, entry_id: str, scope: str) -> None:
+    """Remove only known rows after unloading, including disabled entities."""
+    registry = er.async_get(hass)
+    devices = dr.async_get(hass)
+    owned = {d.id for d in dr.async_entries_for_config_entry(devices, entry_id)}
+    removed = set()
+    for platform, key in _ALL_KEYS:
+        target = registry.async_get_entity_id(platform, DOMAIN, _unique_id(scope, key))
+        if not target:
+            continue
+        row = registry.async_get(target)
+        if row.config_entry_id != entry_id:
+            continue
+        if row.device_id in owned:
+            removed.add(row.device_id)
+        registry.async_remove(target)
+    for device_id in removed:
+        if not er.async_entries_for_device(
+            registry, device_id, include_disabled_entities=True
+        ):
+            devices.async_remove_device(device_id)
 
 
 class CarelinkEntity(CoordinatorEntity):
@@ -136,15 +172,15 @@ class CarelinkEntity(CoordinatorEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        self._attr_unique_id = _unique_id(
-            coordinator.config_entry.entry_id, description.key
-        )
+        self._attr_unique_id = _unique_id(coordinator.scope, description.key)
         if description.has_entity_name:
             return  # Home Assistant combines the device and translated entity names.
         device_name = coordinator.data.get(DEVICE_PUMP_NAME)
-        prefix = (
-            f"{INTEGRATION_NAME} {device_name}" if device_name else INTEGRATION_NAME
-        )
+        prefix = INTEGRATION_NAME
+        if coordinator.number != "1":
+            prefix = device_name
+        elif device_name:
+            prefix = f"{INTEGRATION_NAME} {device_name}"
         self._attr_name = f"{prefix} {description.name}"
 
     @property

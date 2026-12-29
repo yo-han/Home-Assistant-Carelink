@@ -76,6 +76,37 @@
           "nightscout_url": "Nightscout-URL",
           "nightscout_api": "API-Geheimnis"
         }
+      },
+      "manage": {
+        "title": "Verknüpfte Personen",
+        "description": "Eine Anmeldung genügt für dieses Konto. Jede Person hat ein eigenes Gerät und eigene Nightscout-Einstellungen.",
+        "menu_options": {
+          "configure_person": "Einstellungen ändern",
+          "add_person": "Person hinzufügen",
+          "remove_person": "Person entfernen"
+        }
+      },
+      "configure_person": {
+        "title": "Einstellungen ändern",
+        "description": "Wähle die Person für die Nightscout-Einstellungen. Abfrageintervall und Verzögerung gelten für alle Personen dieses Kontos.",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "add_person": {
+        "title": "Person hinzufügen",
+        "description": "Wähle eine aktive Verknüpfung. Für Nightscout gib im nächsten Schritt den Server und das API-Geheimnis dieser Person ein.",
+        "data": {
+          "patient_key": "CareLink-Benutzername",
+          "enable_nightscout": "Zu Nightscout hochladen"
+        }
+      },
+      "remove_person": {
+        "title": "Person entfernen",
+        "description": "Beim Bestätigen entfernt Home Assistant das Gerät, die Entitäten und die Upload-Einstellungen dieser Person. Die Verknüpfung in CareLink bleibt bestehen. Prüfe danach deine Automatisierungen.",
+        "data": {
+          "person": "Person"
+        }
       }
     },
     "error": {
@@ -95,7 +126,11 @@
       "already_configured": "Gerät ist bereits konfiguriert",
       "reconfigure_successful": "Die Integration wurde erfolgreich neu konfiguriert.",
       "selection_changed": "Die Auswahl hat sich geändert. Öffne „Neu konfigurieren“ erneut, um den Eintrag zu prüfen.",
-      "reauth_successful": "Der Zugriff auf CareLink ist wiederhergestellt. Home Assistant setzt die Aktualisierungen fort."
+      "reauth_successful": "Der Zugriff auf CareLink ist wiederhergestellt. Home Assistant setzt die Aktualisierungen fort.",
+      "cannot_load_links": "Die aktiven Verknüpfungen konnten nicht abgerufen werden. Prüfe das Konto und versuche es erneut.",
+      "no_more_links": "Alle aktiven Verknüpfungen sind bereits ausgewählt. Aktiviere zuerst eine weitere Verknüpfung in CareLink.",
+      "unrelated_links": "Die ausgewählte Verknüpfung ist nicht mehr verfügbar. Stelle sie in CareLink wieder her und versuche es erneut.",
+      "cannot_remove": "Home Assistant konnte CareLink nicht stoppen. Lade die Integration neu und versuche es erneut."
     }
   },
   "entity": {

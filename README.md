@@ -76,7 +76,7 @@ Choose one sign-in method.
 - **Upload logindata.json** to select a JSON file from your device (up to 64 KiB). Home Assistant removes the temporary upload after reading it. Keep the original file private.
 - **Enter login data manually** to copy `access_token`, `refresh_token` and `client_id` from the same file. Include `client_secret` and `mag-identifier` if present.
 
-Care partners with several active links must choose one CareLink username. A new entry with a single active link saves that choice automatically. If there are no active links, activate one in CareLink and try again. A patient account skips this step.
+Care partners with several active links choose the first person to follow by CareLink username. You can [add more people](#follow-several-people) after setup. A new entry with a single active link saves that choice automatically. If there are no active links, activate one in CareLink and try again. A patient account skips this step.
 
 After CareLink verifies your login, choose how often to check for readings (30–300 seconds, default 60) and when to [flag delayed readings](#highlight-delayed-readings) (1–1440 minutes, default 15).
 
@@ -84,11 +84,23 @@ After CareLink verifies your login, choose how often to check for readings (30�
 
 To change these settings, go to **Settings → Devices & services → Carelink → ⋮ → Reconfigure**. Leave both Nightscout fields blank to keep an existing connection, or provide both values to replace it. Turn off uploads to remove the saved URL and secret.
 
+### Follow several people
+
+Use the existing care partner entry for everyone linked to the same account. Open **Settings → Devices & services → Carelink → ⋮ → Reconfigure**.
+
+- **Add a person** shows the active links you have yet to select. Choose a username. Nightscout starts off for each new person. To upload, enter that person’s server URL and API secret. Check the destination carefully before saving.
+- **Change settings** lets you select whose Nightscout connection to change or disable. The scan interval and delay threshold apply to everyone on this account.
+- **Remove a person** removes that person’s device, entities, selection, upload settings and local upload tracking. Check any automations that used those entities. The other people keep their settings and history. To stop following the last person, remove the entry. These actions leave your CareLink links and Home Assistant’s history retention settings unchanged.
+
+Your original device keeps its IDs. Additional devices have permanent local numbers such as **CareLink 2**. Match the numbers to the active usernames in **Change settings**. Use sensors from one device in each automation. A missing link pauses only that person’s readings and uploads. Restore the link in CareLink to resume automatically.
+
+All supported Home Assistant versions use a single configuration entry per account. It owns the devices and renews the login for everyone. [Config subentries](https://contributors.home-assistant.io/core/integrations/subentries/) are unavailable on Core 2024.12, so **Reconfigure** manages the selections on both older and newer versions.
+
 ### Restore access from Repairs
 
 If CareLink rejects the saved login, open **Settings → System → Repairs** and select the affected CareLink entry. Generate new login data for the same account. Recheck the Token Generator file, upload the replacement or enter its values manually. If an older entry asks whom to follow, confirm the person previously monitored.
 
-Home Assistant verifies the account and active link before replacing the login. It then resumes updates with the same entities, history, polling and Nightscout settings. If you cancel, the original entry stays in place. Reload it to start the repair again. Temporary service failures retry automatically.
+Home Assistant verifies the account and at least one selected active link before replacing a care partner’s login. It then resumes updates with the same entities, history, polling and Nightscout settings. If you cancel, the original entry stays in place. Reload it to start the repair again. Temporary service failures retry automatically.
 
 ### Confirm a link after upgrading
 
@@ -149,7 +161,7 @@ Sign in to CareLink in Firefox and complete any CAPTCHA. The script writes `logi
 
 The integration saves the login fields needed for automatic renewal in `/config/carelink_logindata_<entry_id>.json`. A new upload or manual setup uses only the credentials you supplied. The Token Generator option and older installations can still pick up a newer shared file for the same account.
 
-For new selections, the entry stores a fingerprint of the chosen CareLink username. It does not keep a copy of the list of linked people. Removing the integration entry removes its private login file, selected person, Nightscout settings and local upload tracking data. The original shared and legacy files remain yours to manage.
+For new selections, the entry stores a fingerprint of each chosen CareLink username. It does not keep a copy of the list of linked people. Removing the integration entry removes its private login file, selections, Nightscout settings and local upload tracking data. The original shared and legacy files remain yours to manage.
 
 ## Nightscout
 
@@ -161,7 +173,8 @@ Enter your Nightscout URL and API secret. For a new or replacement destination, 
 
 - If the stored path contains capital letters, **uploads pause on upgrade**. CareLink readings continue. Older versions used the lowercase path. Check the exact address on your server. To resume, choose **Reconfigure**, keep uploads enabled and enter both the final URL and API secret. Leaving the fields blank cannot confirm a paused destination. Turning uploads off removes both settings.
 - A saved URL with mixed-case embedded credentials can also require confirmation. Use a direct URL without embedded credentials when reconfiguring. Check **Settings → System → Repairs** for the prompt.
-- If the URL redirects to a different host, scheme or port, enter the final address directly. Uploads stop at a change of destination. Redirects within the same scheme, host and port continue to work.
+- If the URL redirects to a different host, scheme or port, enter the final address directly. Uploads stop at a change of destination. With one person, redirects within the same scheme, host and port continue to work.
+- When following several people, use the direct server URL for each person. CareLink blocks all Nightscout redirects, even to a different path on the same host.
 - A direct URL without embedded credentials and with a lowercase path needs no change.
 
 The Nightscout uploader can upload all SG data and add Treatments with the amount of carbs and insulin.

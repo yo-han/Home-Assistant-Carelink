@@ -76,6 +76,23 @@ async def async_attach_trigger(
     return _attach_alerts(hass, config, fire)
 
 
+def _same_device(registry: er.EntityRegistry, first: str, *others: str) -> bool:
+    """Resolve at event time because devices may still be loading at startup."""
+    source = registry.async_get(first)
+    if not source or not source.device_id or source.platform != DOMAIN:
+        return False
+    for entity_id in others:
+        entity = registry.async_get(entity_id)
+        if (
+            not entity
+            or entity.platform != DOMAIN
+            or entity.device_id != source.device_id
+            or entity.config_entry_id != source.config_entry_id
+        ):
+            return False
+    return True
+
+
 def _attach_alerts(
     hass: HomeAssistant,
     config: ConfigType,
@@ -89,20 +106,8 @@ def _attach_alerts(
 
     @callback
     def fire_if_same_device(change: str, context: Context | None = None) -> None:
-        # Resolve at event time because the devices may still be loading at startup.
-        source = registry.async_get(connection)
-        if not source or not source.device_id or source.platform != DOMAIN:
-            return
-        for entity_id in (suspension, notification):
-            entity = registry.async_get(entity_id)
-            if (
-                not entity
-                or entity.platform != DOMAIN
-                or entity.device_id != source.device_id
-            ):
-                return
-
-        fire(change, context)
+        if _same_device(registry, connection, suspension, notification):
+            fire(change, context)
 
     @callback
     def connection_changed(connected: bool) -> None:
@@ -141,6 +146,7 @@ def _attach_readings(
     """Track the newest measurement and the interruption only while attached."""
     timestamp_id = config["timestamp"]
     delay_id = config["delay"]
+    registry = er.async_get(hass)
     latest: datetime | None = None
     delayed = False
     snapshot = True
@@ -150,6 +156,8 @@ def _attach_readings(
     def evaluate(context: Context | None = None) -> None:
         nonlocal latest, delayed, snapshot, pending
         pending = None
+        if not _same_device(registry, timestamp_id, delay_id):
+            return
         timestamp = hass.states.get(timestamp_id)
         delay = hass.states.get(delay_id)
         if (

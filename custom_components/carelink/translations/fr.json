@@ -76,6 +76,37 @@
           "nightscout_url": "URL de Nightscout",
           "nightscout_api": "Secret de l’API"
         }
+      },
+      "manage": {
+        "title": "Personnes associées",
+        "description": "Une seule connexion suffit pour ce compte. Chaque personne dispose de son propre appareil et de ses propres paramètres Nightscout.",
+        "menu_options": {
+          "configure_person": "Modifier les paramètres",
+          "add_person": "Ajouter une personne",
+          "remove_person": "Retirer une personne"
+        }
+      },
+      "configure_person": {
+        "title": "Modifier les paramètres",
+        "description": "Choisissez la personne dont vous souhaitez modifier les paramètres Nightscout. La fréquence de mise à jour et le délai s’appliquent à toutes les personnes de ce compte.",
+        "data": {
+          "person": "Personne"
+        }
+      },
+      "add_person": {
+        "title": "Ajouter une personne",
+        "description": "Choisissez un lien actif. Pour activer Nightscout, saisissez à l’étape suivante le serveur et le secret API de cette personne.",
+        "data": {
+          "patient_key": "Nom d’utilisateur CareLink",
+          "enable_nightscout": "Envoyer à Nightscout"
+        }
+      },
+      "remove_person": {
+        "title": "Retirer une personne",
+        "description": "La confirmation supprime de Home Assistant l’appareil, les entités et les paramètres d’envoi de cette personne. Le lien dans CareLink reste actif. Vérifiez ensuite vos automatisations.",
+        "data": {
+          "person": "Personne"
+        }
       }
     },
     "error": {
@@ -95,7 +126,11 @@
       "already_configured": "L'appareil est déjà configuré",
       "reconfigure_successful": "L'intégration a été reconfigurée avec succès.",
       "selection_changed": "Le choix a changé. Ouvrez à nouveau Reconfigurer pour vérifier cette entrée.",
-      "reauth_successful": "L’accès à CareLink est rétabli. Home Assistant va reprendre les mises à jour."
+      "reauth_successful": "L’accès à CareLink est rétabli. Home Assistant va reprendre les mises à jour.",
+      "cannot_load_links": "Impossible de charger les liens actifs. Vérifiez le compte et réessayez.",
+      "no_more_links": "Tous les liens actifs sont déjà sélectionnés. Activez un autre lien dans CareLink.",
+      "unrelated_links": "Le lien sélectionné n’est plus disponible. Rétablissez-le dans CareLink et réessayez.",
+      "cannot_remove": "Home Assistant n’a pas pu arrêter CareLink. Rechargez l’intégration et réessayez."
     }
   },
   "entity": {

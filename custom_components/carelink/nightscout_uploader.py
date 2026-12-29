@@ -80,10 +80,17 @@ class NightscoutUploader:
     """Nightscout Uploader library"""
 
     def __init__(
-        self, nightscout_url, nightscout_secret, config_path=None, entry_id=None
+        self,
+        nightscout_url,
+        nightscout_secret,
+        config_path=None,
+        entry_id=None,
+        *,
+        allow_redirects=True,
     ):
 
         # Nightscout info
+        self.allow_redirects = allow_redirects
         self.__nightscout_url = nightscout_url
         self.__hashedSecret = hashlib.sha512(
             nightscout_secret.encode("utf-8")
@@ -204,13 +211,24 @@ class NightscoutUploader:
     async def fetch_async(self, url, headers, params=None):
         """Perform an async get request."""
         return await same_origin_request(
-            await self.async_client(), "GET", url, headers, params
+            await self.async_client(),
+            "GET",
+            url,
+            headers,
+            params,
+            allow_redirects=self.allow_redirects,
         )
 
     async def post_async(self, url, headers, data=None, params=None):
         """Perform an async post request."""
         return await same_origin_request(
-            await self.async_client(), "POST", url, headers, params, content=data
+            await self.async_client(),
+            "POST",
+            url,
+            headers,
+            params,
+            allow_redirects=self.allow_redirects,
+            content=data,
         )
 
     @staticmethod

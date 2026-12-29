@@ -1,6 +1,7 @@
 """Check the formatted logs, including chained exceptions and debug output."""
 
 import logging
+from asyncio import Lock
 from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock
 
@@ -9,6 +10,7 @@ import pytest
 from custom_components.carelink import (
     CLIENT,
     DOMAIN,
+    PEOPLE,
     UPLOADER,
     async_unload_entry,
 )
@@ -60,10 +62,19 @@ async def test_validation_and_unload_errors_are_private(caplog, monkeypatch):
     client.close.side_effect = RuntimeError(SAMPLE)
     uploader.close.side_effect = RuntimeError(SAMPLE)
     monkeypatch.setattr(config_flow, "create_client", lambda *a, **kw: client)
-    monkeypatch.setattr(config_flow, "NightscoutUploader", lambda *a: uploader)
+    monkeypatch.setattr(config_flow, "NightscoutUploader", lambda *a, **kw: uploader)
     hass, entry = MagicMock(), MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    hass.data = {DOMAIN: {entry.entry_id: {CLIENT: client, UPLOADER: uploader}}}
+    hass.data = {
+        DOMAIN: {
+            entry.entry_id: {
+                CLIENT: client,
+                UPLOADER: {"1": uploader},
+                PEOPLE: {},
+                "session_lock": Lock(),
+            }
+        }
+    }
     await validate_input(hass, {})
     await validate_nightscout("https://example.invalid", "test")
     assert await async_unload_entry(hass, entry)
@@ -133,7 +144,16 @@ async def test_nested_error_keeps_only_the_outer_type(mock_carelink_client, capl
     mock_carelink_client.close = fail
     hass, entry = MagicMock(), MagicMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    hass.data = {DOMAIN: {entry.entry_id: {CLIENT: mock_carelink_client}}}
+    hass.data = {
+        DOMAIN: {
+            entry.entry_id: {
+                CLIENT: mock_carelink_client,
+                UPLOADER: {},
+                PEOPLE: {},
+                "session_lock": Lock(),
+            }
+        }
+    }
     assert await async_unload_entry(hass, entry)
     assert "RuntimeError" in caplog.text
     assert "ValueError" not in caplog.text

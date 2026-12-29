@@ -76,6 +76,37 @@
           "nightscout_url": "Nightscout-URL",
           "nightscout_api": "API-geheim"
         }
+      },
+      "manage": {
+        "title": "Gekoppelde personen",
+        "description": "Je meldt je één keer aan voor dit account. Elke persoon heeft een eigen apparaat en eigen Nightscout-instellingen.",
+        "menu_options": {
+          "configure_person": "Instellingen wijzigen",
+          "add_person": "Persoon toevoegen",
+          "remove_person": "Persoon verwijderen"
+        }
+      },
+      "configure_person": {
+        "title": "Instellingen wijzigen",
+        "description": "Kies van wie je de Nightscout-instellingen wilt wijzigen. Het scaninterval en de vertraging gelden voor iedereen op dit account.",
+        "data": {
+          "person": "Persoon"
+        }
+      },
+      "add_person": {
+        "title": "Persoon toevoegen",
+        "description": "Kies een actieve koppeling. Wil je Nightscout gebruiken? Vul op het volgende scherm de server en het API-geheim voor deze persoon in.",
+        "data": {
+          "patient_key": "CareLink-gebruikersnaam",
+          "enable_nightscout": "Uploaden naar Nightscout"
+        }
+      },
+      "remove_person": {
+        "title": "Persoon verwijderen",
+        "description": "Als je doorgaat, verwijdert Home Assistant het apparaat, de entiteiten en de uploadinstellingen van deze persoon. De koppeling in CareLink blijft actief. Controleer daarna je automatiseringen.",
+        "data": {
+          "person": "Persoon"
+        }
       }
     },
     "error": {
@@ -95,7 +126,11 @@
       "already_configured": "Apparaat is al geconfigureerd",
       "reconfigure_successful": "De integratie is succesvol opnieuw geconfigureerd.",
       "selection_changed": "De keuze is gewijzigd. Open Opnieuw configureren om deze configuratie te controleren.",
-      "reauth_successful": "De toegang tot CareLink is hersteld. Home Assistant haalt weer metingen op."
+      "reauth_successful": "De toegang tot CareLink is hersteld. Home Assistant haalt weer metingen op.",
+      "cannot_load_links": "CareLink kon de actieve koppelingen niet ophalen. Controleer het account en probeer het opnieuw.",
+      "no_more_links": "Alle actieve koppelingen zijn al gekozen. Activeer eerst een andere koppeling in CareLink.",
+      "unrelated_links": "De gekozen koppeling is niet meer beschikbaar. Herstel de koppeling in CareLink en probeer het opnieuw.",
+      "cannot_remove": "Home Assistant kon CareLink niet stoppen. Laad de integratie opnieuw en probeer het nog eens."
     }
   },
   "entity": {
