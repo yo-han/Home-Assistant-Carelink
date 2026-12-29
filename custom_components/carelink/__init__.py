@@ -27,7 +27,15 @@ from .api import (
     redacted_exception,
     save_login_data,
 )
-from .const import CLIENT, COORDINATOR, DOMAIN, SCAN_INTERVAL, UPLOADER
+from .const import (
+    CLIENT,
+    COORDINATOR,
+    DOMAIN,
+    SCAN_INTERVAL,
+    UPLOADER,
+    NightscoutStatus,
+    RefreshStatus,
+)
 from .nightscout_uploader import NightscoutUploader, nightscout_needs_confirmation
 from .parser import parse_data, resolve_timezone
 
@@ -174,6 +182,18 @@ class CarelinkCoordinator(DataUpdateCoordinator):
         entry_data = hass.data[DOMAIN][entry.entry_id]
         self.client = entry_data[CLIENT]
         self.uploader = entry_data.get(UPLOADER)
+        self.nightscout_status = (
+            NightscoutStatus.NOT_RUN if self.uploader else NightscoutStatus.DISABLED
+        )
+
+    @property
+    def refresh_status(self) -> RefreshStatus:
+        """HA starts with last_update_success set, even before the first poll."""
+        if not self.last_update_success:
+            return RefreshStatus.FAILURE
+        if self.data is None:
+            return RefreshStatus.NOT_RUN
+        return RefreshStatus.SUCCESS
 
     async def _async_update_data(self) -> dict:
         issue_id = repair_id("link", self.config_entry.entry_id)
@@ -187,7 +207,15 @@ class CarelinkCoordinator(DataUpdateCoordinator):
             recent_data = response.get("patientData", response) or {}
             timezone = resolve_timezone(recent_data)
             if self.uploader:
-                await self.uploader.send_recent_data(recent_data, timezone)
+                try:
+                    self.nightscout_status = await self.uploader.send_recent_data(
+                        recent_data, timezone
+                    )
+                except Exception as error:
+                    self.nightscout_status = NightscoutStatus.FAILURE
+                    _LOGGER.warning(
+                        "Nightscout upload failed", exc_info=redacted_exception(error)
+                    )
 
             data = parse_data(recent_data, timezone)
             _LOGGER.debug("Parsed %d CareLink fields", len(data))

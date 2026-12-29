@@ -99,6 +99,27 @@
     }
   },
   "entity": {
+    "sensor": {
+      "refresh_status": {
+        "name": "Обновление CareLink",
+        "state": {
+          "not_run": "Обновлений ещё не было",
+          "success": "Успешно",
+          "failure": "Сбой"
+        }
+      },
+      "nightscout_status": {
+        "name": "Загрузка в Nightscout",
+        "state": {
+          "disabled": "Отключено",
+          "not_run": "Загрузок ещё не было",
+          "no_new_records": "Нет новых записей (статус устройства отправлен)",
+          "success": "Успешно",
+          "partial_failure": "Частичный сбой",
+          "failure": "Сбой"
+        }
+      }
+    },
     "binary_sensor": {
       "pump_suspended": {
         "name": "Подача инсулина приостановлена"

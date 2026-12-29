@@ -99,6 +99,27 @@
     }
   },
   "entity": {
+    "sensor": {
+      "refresh_status": {
+        "name": "CareLink-verversing",
+        "state": {
+          "not_run": "Nog niet ververst",
+          "success": "Geslaagd",
+          "failure": "Mislukt"
+        }
+      },
+      "nightscout_status": {
+        "name": "Nightscout-upload",
+        "state": {
+          "disabled": "Uitgeschakeld",
+          "not_run": "Nog niet geüpload",
+          "no_new_records": "Geen nieuwe gegevens (apparaatstatus verzonden)",
+          "success": "Geslaagd",
+          "partial_failure": "Gedeeltelijk mislukt",
+          "failure": "Mislukt"
+        }
+      }
+    },
     "binary_sensor": {
       "pump_suspended": {
         "name": "Pomp gepauzeerd"

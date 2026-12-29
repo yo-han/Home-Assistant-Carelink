@@ -112,7 +112,7 @@ async def test_upload_error_is_private_and_isolated(mock_nightscout_uploader, ca
             },
         ],
     }
-    await uploader.send_recent_data(data, UTC)
+    assert await uploader.send_recent_data(data, UTC) == "partial_failure"
     assert uploader.post_async.await_count == 2
     assert "Correction Bolus" in uploader.post_async.await_args.kwargs["data"]
     assert "basal" in caplog.text.lower()
@@ -138,3 +138,18 @@ async def test_nested_error_keeps_only_the_outer_type(mock_carelink_client, capl
     assert "RuntimeError" in caplog.text
     assert "ValueError" not in caplog.text
     assert SAMPLE not in caplog.text
+
+
+async def test_upload_state_file_errors_do_not_identify_entry(
+    mock_nightscout_uploader, tmp_path, caplog
+):
+    """Dedup file errors may include a path and an entry ID."""
+    uploader = mock_nightscout_uploader
+    path = tmp_path / "private-path"
+    path.mkdir()
+    uploader._dedup_file_path = str(path)
+    await uploader._load_dedup_state()
+    await uploader._save_dedup_state()
+    assert "Failed to load dedup state" in caplog.text
+    assert "Failed to save dedup state" in caplog.text
+    assert "private-path" not in caplog.text
