@@ -10,7 +10,7 @@ You can also upload readings and treatments to Nightscout. The **Local network**
 
 <!-- ha-marketplace:exclude-end -->
 
-**Enjoying the integration?** If you'd like to say thanks, you can support my work here.
+**Enjoying the integration?** You can [star this repository on GitHub](https://github.com/yo-han/Home-Assistant-Carelink) for free or donate using the buttons below.
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/yohangithub)
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-24292F?style=for-the-badge&logo=githubsponsors&logoColor=EA4AAA)](https://github.com/sponsors/yo-han)
