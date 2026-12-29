@@ -216,6 +216,31 @@ async def test_old_empty_unsupported_and_recovered_readings(pump, monkeypatch):
     check_glucose(pump, 100, 5.55, "DOWN", "SingleDown")
 
 
+@pytest.mark.parametrize("incomplete", [None, "2026-12-30", "20261230"])
+async def test_incomplete_sample_cannot_clear_delay_at_midnight(
+    pump, monkeypatch, incomplete
+):
+    now = datetime(2026, 12, 30, 0, 3, tzinfo=UTC)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: now)
+    raw = pump.raw
+    switch_to_flex(raw)
+    measure(raw, now - timedelta(minutes=21), 120, "UP")
+    raw["lastConduitDateTime"] = now.isoformat()
+    sample = raw["sgs"][0]
+    raw["sgs"].append(
+        None if incomplete is None else dict(sample, sg=125, timestamp=incomplete)
+    )
+    await pump.poll()
+    check_glucose(pump, 120, 6.66, "UP", "SingleUp")
+    assert pump.state("reading_delayed").state == "on"
+
+    # An explicit midnight reading is valid, including after a date-only row.
+    measure(raw, now.replace(minute=0), 100, "DOWN")
+    await pump.poll()
+    check_glucose(pump, 100, 5.55, "DOWN", "SingleDown")
+    assert pump.state("reading_delayed").state == "off"
+
+
 async def test_ambiguous_model_skips_only_device_status(pump):
     raw = pump.raw
     raw["pumpModelNumber"] = FLEX

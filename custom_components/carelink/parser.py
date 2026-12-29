@@ -122,12 +122,21 @@ def convert_date_to_isodate(date: str) -> datetime:
     return datetime.fromisoformat(date_iso).replace(tzinfo=None)
 
 
-def valid_glucose_reading(reading: dict) -> bool:
+def valid_glucose_reading(reading: object) -> bool:
     """Require the sample's own status, numeric value and measurement time."""
-    if "sensorState" not in reading or reading["sensorState"] != "NO_ERROR_MESSAGE":
+    if (
+        not isinstance(reading, dict)
+        or reading.get("sensorState") != "NO_ERROR_MESSAGE"
+    ):
         return False
     try:
-        convert_date_to_isodate(reading.get("timestamp"))
+        timestamp = reading.get("timestamp")
+        # fromisoformat accepts a bare date and silently supplies midnight.
+        if not isinstance(timestamp, str) or not re.match(
+            r"^\d{4}-?\d{2}-?\d{2}[Tt ]\d{2}:?\d{2}", timestamp
+        ):
+            raise ValueError("Missing glucose measurement time")
+        convert_date_to_isodate(timestamp)
         value = reading.get("sg")
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
     except (TypeError, ValueError, OverflowError) as error:

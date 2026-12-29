@@ -560,7 +560,7 @@ class NightscoutUploader:
     def _sg_entries(self, raw, tz, last_sg_trend=None):
         result = []
         ordered_sgs = sorted(
-            (sg for sg in raw if isinstance(sg, dict) and valid_glucose_reading(sg)),
+            (sg for sg in raw if valid_glucose_reading(sg)),
             key=lambda sg: self.__getTimestampFromIso(sg["timestamp"]),
         )
         latest_index = next(
